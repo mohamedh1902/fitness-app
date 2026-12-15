@@ -1,21 +1,30 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Activity, Droplet, Dumbbell, HeartPulse, Moon, Plus, Scale, Settings2, Footprints, Minus } from 'lucide-react'
+import { Activity, Check, Droplet, Dumbbell, HeartPulse, Moon, Plus, Scale, Settings2, Footprints, Minus, Pencil } from 'lucide-react'
 import { useApp } from '../app/ctx'
 import { db } from '../db/db'
-import { startWorkout } from '../db/repo'
+import { saveSettings, startWorkout } from '../db/repo'
 import { sum } from '../core/nutrition'
 import { addDays, formatDay, weekday } from '../core/dates'
 import { energyLabel, energyValue, fmtWeight } from '../core/units'
 import { readiness } from '../core/wellness'
-import { Bar, MacroBar, Ring } from '../ui/kit'
+import { Bar, MacroBar, Ring, SortableList, haptic } from '../ui/kit'
+import { QUICK_ACTIONS, QuickActionRunner, useInstantAction } from './QuickActions'
+import { CARD_LABEL } from './labels'
+import type { QuickActionId } from '../core/prefs'
 import { CheckinSheet, StepsSheet, WeightSheet, useWater } from './sheets'
 
 export function Home() {
-  const { profile, today, targets, settings } = useApp()
+  const { profile, today, targets, settings, prefs } = useApp()
   const nav = useNavigate()
   const [sheet, setSheet] = useState<'weight' | 'steps' | 'checkin' | null>(null)
+  const [action, setAction] = useState<Exclude<QuickActionId, 'water' | 'workout'> | null>(null)
+  const [editing, setEditing] = useState(false)
+  const instant = useInstantAction()
+  const dash = prefs.dashboard
+  const sizeOf = (id: string) => (dash.layout === 'grid' ? settings.dashboardCards.find(c => c.id === id)?.size ?? 'full' : 'full')
+  const half = (id: string) => sizeOf(id) === 'half'
   const entries = useLiveQuery(() => db.entries.where('date').equals(today).toArray(), [today], [])
   const activity = useLiveQuery(() => db.activity.get(today), [today])
   const cardio = useLiveQuery(() => db.cardio.where('date').equals(today).toArray(), [today], [])
@@ -61,22 +70,23 @@ export function Home() {
       <button className="card tap" key="nutrition" onClick={() => nav('/food')} aria-label="Open food diary">
         <div className="cardhead"><span className="label">Calories</span><span className="tag">{energyValue(kcalTarget, eu).toLocaleString('en-GB')} {energyLabel(eu)} target</span></div>
         <div className="row" style={{ gap: 18 }}>
-          <Ring value={n.kcal} max={kcalTarget} color="var(--kcal)" size={124} label={`${Math.round(n.kcal)} of ${kcalTarget} calories eaten`}>
-            <div className="mid num">{energyValue(Math.abs(remaining), eu).toLocaleString('en-GB')}</div>
-            <div className="tiny muted">{remaining >= 0 ? 'left' : 'over'}</div>
+          <Ring value={n.kcal} max={kcalTarget} color="var(--kcal)" size={half('nutrition') ? 92 : dash.compact ? 100 : 124} label={`${Math.round(n.kcal)} of ${kcalTarget} calories eaten`}>
+            {prefs.nutrition.calorieDisplay === 'eaten'
+              ? <><div className="mid num">{energyValue(n.kcal, eu).toLocaleString('en-GB')}</div><div className="tiny muted">eaten</div></>
+              : <><div className="mid num">{energyValue(Math.abs(remaining), eu).toLocaleString('en-GB')}</div><div className="tiny muted">{remaining >= 0 ? 'left' : 'over'}</div></>}
           </Ring>
-          <div className="stack grow">
-            <div><div className="tiny muted">Eaten</div><div className="mid num">{energyValue(n.kcal, eu).toLocaleString('en-GB')}</div></div>
-            <div><div className="tiny muted">Fibre</div><div className="num"><b>{Math.round(n.fibre ?? 0)}</b> / {m.fibre} g</div></div>
-          </div>
+          {!half('nutrition') && <div className="stack grow">
+            {prefs.nutrition.calorieDisplay === 'eaten'
+              ? <div><div className="tiny muted">{remaining >= 0 ? 'Left' : 'Over'}</div><div className="mid num">{energyValue(Math.abs(remaining), eu).toLocaleString('en-GB')}</div></div>
+              : <div><div className="tiny muted">Eaten</div><div className="mid num">{energyValue(n.kcal, eu).toLocaleString('en-GB')}</div></div>}
+            <div className="dx"><div className="tiny muted">Fibre</div><div className="num"><b>{Math.round(n.fibre ?? 0)}</b> / {m.fibre} g</div></div>
+          </div>}
         </div>
       </button>
     ),
     macros: (
       <button className="card tap" key="macros" onClick={() => nav('/food')} aria-label="Open food diary">
-        <MacroBar name="Protein" value={n.protein} target={m.protein} color="var(--protein)" />
-        <MacroBar name="Carbs" value={n.carbs} target={m.carbs} color="var(--carbs)" />
-        <MacroBar name="Fat" value={n.fat} target={m.fat} color="var(--fat)" />
+        {prefs.nutrition.macroOrder.map(k => <MacroBar key={k} name={{ protein: 'Protein', carbs: 'Carbs', fat: 'Fat' }[k]} value={n[k]} target={m[k]} color={`var(--${k})`} />)}
       </button>
     ),
     water: (
@@ -105,7 +115,7 @@ export function Home() {
           const total = Math.abs(startKg - profile.goalWeightKg)
           const doneKg = Math.abs(startKg - w.trend)
           const pct = total > 0 ? Math.min(1, doneKg / total) : 1
-          return <div className="stack"><Bar value={pct} max={1} label="Progress to goal weight" /><span className="tiny muted">Goal {fmtWeight(profile.goalWeightKg, profile.units.weight)} · {Math.round(pct * 100)}% of the way</span></div>
+          return <div className="stack dx"><Bar value={pct} max={1} label="Progress to goal weight" /><span className="tiny muted">Goal {fmtWeight(profile.goalWeightKg, profile.units.weight)} · {Math.round(pct * 100)}% of the way</span></div>
         })()}
       </div>
     ),
@@ -128,7 +138,7 @@ export function Home() {
             <div><div className="tiny muted">Distance</div><div className="num"><b>{activity?.distanceKm != null ? `${activity.distanceKm} km` : '—'}</b></div></div>
           </div>
         </div>
-        {targets.expenditure && <span className="tiny muted">Estimated total expenditure: <b>{targets.expenditure.estimate.toLocaleString('en-GB')} kcal/day</b> ({targets.expenditure.confidence === 'insufficient' ? 'starting estimate' : `${targets.expenditure.confidence} confidence`}){activity?.activeKcal != null && ` · active energy from watch ${activity.activeKcal} kcal`}</span>}
+        {targets.expenditure && <span className="tiny muted dx">Estimated total expenditure: <b>{targets.expenditure.estimate.toLocaleString('en-GB')} kcal/day</b> ({targets.expenditure.confidence === 'insufficient' ? 'starting estimate' : `${targets.expenditure.confidence} confidence`}){activity?.activeKcal != null && ` · active energy from watch ${activity.activeKcal} kcal`}</span>}
       </button>
     ),
     wellness: (
@@ -140,7 +150,7 @@ export function Home() {
             <div className="stack grow">
               <b>{ready.label}</b>
               <span className="small muted row" style={{ gap: 10 }}>{todayCheckin.sleepHours != null && <span className="row" style={{ gap: 4 }}><Moon size={14} />{todayCheckin.sleepHours} h</span>}{todayCheckin.restingHr != null && <span>{todayCheckin.restingHr} bpm</span>}</span>
-              {ready.notes.slice(0, 2).map(t => <span key={t} className="tiny muted">{t}</span>)}
+              {ready.notes.slice(0, 2).map(t => <span key={t} className="tiny muted dx">{t}</span>)}
             </div>
           </div>
         )}
@@ -148,16 +158,49 @@ export function Home() {
     ),
   }
 
+  const visible = settings.dashboardCards.filter(c => c.visible && cards[c.id])
+  const runAction = (id: QuickActionId) => { haptic('light'); if (!instant(id)) setAction(id as Exclude<QuickActionId, 'water' | 'workout'>) }
   return (
     <div className="page">
       <header className="pagehead">
         <div><h1>{greeting()}{profile.name ? `, ${profile.name}` : ''}</h1></div>
-        <button className="iconbtn" aria-label="Customise dashboard" onClick={() => nav('/profile/dashboard')}><Settings2 size={20} /></button>
+        {editing
+          ? <button className="btn sm primary" onClick={() => { haptic('success'); setEditing(false) }}><Check size={16} /> Done</button>
+          : <div className="row" style={{ gap: 4 }}>
+              <button className="iconbtn" aria-label="Edit dashboard" onClick={() => { haptic('light'); setEditing(true) }}><Pencil size={19} /></button>
+              <button className="iconbtn" aria-label="Dashboard settings" onClick={() => nav('/profile/personalise/dashboard')}><Settings2 size={20} /></button>
+            </div>}
       </header>
-      {settings.dashboardCards.filter(c => c.visible).map(c => cards[c.id])}
+      {editing ? (
+        <div className="stack fadein">
+          <p className="small muted">Drag to reorder, untick to hide{dash.layout === 'grid' ? ', tap the size to make a widget half or full width' : ''}.</p>
+          <SortableList label="Dashboard widgets" items={settings.dashboardCards} keyOf={c => c.id} onChange={xs => void saveSettings({ dashboardCards: xs })} render={(c, _i, handle) => (
+            <>
+              <input type="checkbox" className="cbx" aria-label={`Show ${CARD_LABEL[c.id] ?? c.id}`} checked={c.visible} onChange={() => { haptic('selection'); void saveSettings({ dashboardCards: settings.dashboardCards.map(x => (x.id === c.id ? { ...x, visible: !x.visible } : x)) }) }} />
+              <span className="main grow" style={{ opacity: c.visible ? 1 : 0.5 }}><span className="title">{CARD_LABEL[c.id] ?? c.id}</span></span>
+              {dash.layout === 'grid' && <button className="chip" style={{ minHeight: 30 }} aria-label={`Size of ${CARD_LABEL[c.id] ?? c.id}`} onClick={() => { haptic('selection'); void saveSettings({ dashboardCards: settings.dashboardCards.map(x => (x.id === c.id ? { ...x, size: x.size === 'half' ? 'full' as const : 'half' as const } : x)) }) }}>{c.size === 'half' ? 'Half' : 'Full'}</button>}
+              {handle}
+            </>
+          )} />
+          <button className="btn" onClick={() => nav('/profile/personalise/dashboard')}>More layout options</button>
+        </div>
+      ) : (
+        <>
+          {dash.showShortcuts && dash.shortcuts.length > 0 && (
+            <div className="shortcuts" role="group" aria-label="Shortcuts">
+              {dash.shortcuts.map(id => <button key={id} className="shortcut" onClick={() => runAction(id)}><span className="icon-badge">{QUICK_ACTIONS[id].icon}</span><span>{QUICK_ACTIONS[id].label}</span></button>)}
+            </div>
+          )}
+          <div className={`dash ${dash.layout}`} data-compact={dash.compact || undefined}>
+            {visible.map(c => <div key={c.id} className="dcell" data-size={sizeOf(c.id)}>{cards[c.id]}</div>)}
+          </div>
+          {visible.length === 0 && <div className="card"><p className="muted">All widgets are hidden.</p><button className="btn" onClick={() => setEditing(true)}>Choose widgets</button></div>}
+        </>
+      )}
       {sheet === 'weight' && <WeightSheet onClose={() => setSheet(null)} />}
       {sheet === 'steps' && <StepsSheet onClose={() => setSheet(null)} />}
       {sheet === 'checkin' && <CheckinSheet onClose={() => setSheet(null)} />}
+      {action && <QuickActionRunner action={action} onClose={() => setAction(null)} />}
     </div>
   )
 }

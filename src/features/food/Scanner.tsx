@@ -33,6 +33,8 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
   const [torch, setTorch] = useState<null | boolean>(null) // null = not supported
   const [engine, setEngine] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [zoomRange, setZoomRange] = useState<null | { min: number; max: number }>(null)
   const handled = useRef(false)
   const track = useRef<MediaStreamTrack | null>(null)
 
@@ -59,13 +61,13 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
     let cancelled = false
     let stream: MediaStream | null = null
     let raf = 0
-    let zxStop: (() => void) | undefined
     handled.current = false
     ;(async () => {
       if (!window.isSecureContext) { setStatus('insecure'); return }
       if (!navigator.mediaDevices?.getUserMedia) { setStatus(inFrame() ? 'blocked' : 'no-camera'); return }
       try {
-        const base: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 } }
+        // Ask for a high-resolution stream: thin barcode bars need pixels to be read from further away.
+        const base: MediaTrackConstraints = { width: { ideal: 1920 }, height: { ideal: 1080 } }
         try { stream = await navigator.mediaDevices.getUserMedia({ video: { ...base, facingMode: { ideal: 'environment' } }, audio: false }) }
         catch (e) { if ((e as Error).name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({ video: true }); else throw e }
         if (cancelled) { stream.getTracks().forEach(t => t.stop()); return }
@@ -74,8 +76,15 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
         await v.play().catch(() => {})
         const tr = stream.getVideoTracks()[0]
         track.current = tr
-        const caps = (tr.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { torch?: boolean }
+        const caps = (tr.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { torch?: boolean; zoom?: { min: number; max: number }; focusMode?: string[] }
         setTorch(caps.torch ? false : null)
+        if (caps.focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
+        if (caps.zoom && caps.zoom.max >= 1.5) {
+          // A little optical/digital zoom lets you hold the phone further back, where it can focus.
+          const z = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 2))
+          setZoomRange({ min: caps.zoom.min, max: Math.min(caps.zoom.max, 4) })
+          tr.applyConstraints({ advanced: [{ zoom: z } as MediaTrackConstraintSet] }).then(() => setZoom(z)).catch(() => setZoomRange(null))
+        }
         setStatus('scanning')
 
         // Prefer the browser's built-in detector (Chrome on Android), else ZXing in JavaScript (iPhone).
@@ -84,33 +93,49 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
         const formats = BD?.getSupportedFormats ? (await BD.getSupportedFormats().catch(() => [])).filter(f => want.includes(f)) : []
         let last = ''
         const accept = (raw: string) => {
-          // UPC-E and some readers give 12/13 digits; insist on a valid check digit and two matching reads
           const code = raw.replace(/\D/g, '')
           if (!validGtin(code)) return
-          if (code === last) { setStatus('found'); void handle(code) } else last = code
+          // 12/13-digit codes with a valid check digit are accepted on the first read; short codes need two matching reads
+          if (code.length >= 12 || code === last) { setStatus('found'); void handle(code) } else last = code
         }
+        let detect: () => Promise<string | null>
         if (BD && formats.length) {
           setEngine('built-in detector')
           const det = new BD({ formats })
-          let busy = false
-          const tick = async () => {
-            if (cancelled || handled.current) return
-            if (!busy && v.readyState >= 2) {
-              busy = true
-              try { const r = await det.detect(v); if (r[0]) accept(r[0].rawValue) } catch { /* frame not ready */ }
-              busy = false
-            }
-            raf = requestAnimationFrame(tick)
-          }
-          raf = requestAnimationFrame(tick)
+          detect = async () => (await det.detect(v))[0]?.rawValue ?? null
         } else {
           setEngine('ZXing')
-          const { BrowserMultiFormatReader } = await import('@zxing/browser')
-          const reader = new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 120 })
-          const controls = await reader.decodeFromVideoElement(v, r => { if (r && !cancelled) accept(r.getText()) })
-          zxStop = () => controls.stop()
-          if (cancelled) zxStop()
+          const [{ BrowserMultiFormatReader }, { DecodeHintType, BarcodeFormat }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')])
+          const hints = new Map<number, unknown>([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]]])
+          const fast = new BrowserMultiFormatReader(hints as never)
+          // TRY_HARDER reads small or slightly soft barcodes (held further away) that the fast pass misses
+          const thorough = new BrowserMultiFormatReader(new Map([...hints, [DecodeHintType.TRY_HARDER, true]]) as never)
+          const canvas = document.createElement('canvas')
+          const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+          let n = 0
+          detect = async () => {
+            const W = v.videoWidth, H = v.videoHeight
+            if (!W || !H) return null
+            // Decode only the middle of the picture (where the frame is) at full resolution: far less work per
+            // attempt, so many more attempts per second. Alternate a fast wide pass and a thorough tight pass.
+            const tight = n++ % 2 === 1
+            const cw = Math.round(W * (tight ? 0.6 : 0.9)), ch = Math.round(H * (tight ? 0.25 : 0.5))
+            if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+            ctx.drawImage(v, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, cw, ch)
+            try { return (tight ? thorough : fast).decodeFromCanvas(canvas).getText() } catch { return null }
+          }
         }
+        let busy = false
+        const tick = async () => {
+          if (cancelled || handled.current) return
+          if (!busy && v.readyState >= 2) {
+            busy = true
+            try { const r = await detect(); if (r) accept(r) } catch { /* frame not ready */ }
+            busy = false
+          }
+          raf = requestAnimationFrame(tick)
+        }
+        raf = requestAnimationFrame(tick)
       } catch (e) {
         if (cancelled) return
         const n = (e as Error).name
@@ -123,7 +148,6 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
     return () => {
       cancelled = true
       cancelAnimationFrame(raf)
-      zxStop?.()
       stream?.getTracks().forEach(t => t.stop())
       track.current = null
     }
@@ -134,6 +158,12 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
     const tr = track.current
     if (!tr || torch === null) return
     try { await tr.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }); setTorch(!torch); haptic('selection') } catch { setTorch(null) }
+  }
+
+  const applyZoom = async (z: number) => {
+    const tr = track.current
+    if (!tr) return
+    try { await tr.applyConstraints({ advanced: [{ zoom: z } as MediaTrackConstraintSet] }); setZoom(z); haptic('selection') } catch { setZoomRange(null) }
   }
 
   const fromPhoto = async (file: File) => {
@@ -158,9 +188,10 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
       <div className={`scanwrap${status === 'found' ? ' found' : ''}`} style={{ display: live ? 'block' : 'none' }}>
         <video ref={video} className="scan" muted playsInline autoPlay aria-label="Camera preview" />
         <div className="scanframe" aria-hidden><i /></div>
+        {zoomRange && status === 'scanning' && <div className="scanzoom" role="group" aria-label="Zoom">{[1, 2, 3].filter(z => z >= zoomRange.min && z <= zoomRange.max).map(z => <button key={z} aria-pressed={Math.abs(zoom - z) < 0.05} onClick={() => applyZoom(z)}>{z}×</button>)}</div>}
         {status === 'starting' && <div className="scanmsg"><Loader2 className="spin" size={18} /> Starting camera…</div>}
       </div>
-      {status === 'scanning' && <p className="small muted center">Line the barcode up inside the frame. Hold steady about 15 cm away.{engine && <span className="faint"> · {engine}</span>}</p>}
+      {status === 'scanning' && <p className="small muted center">Line the barcode up inside the frame. Hold steady about 15–25 cm away{zoomRange ? '; use 2× or 3× if it won’t focus' : ''}.{engine && <span className="faint"> · {engine}</span>}</p>}
       {status === 'looking' && <p className="center"><Loader2 className="spin" /> Looking up product…</p>}
       {status === 'blocked' && <p className="note">The camera is blocked by the page this app is running inside (the Claude preview). That's a limit of the viewer, not the scanner. Open the app at its own address to scan, or use a photo or the number below.</p>}
       {status === 'insecure' && <p className="note">Browsers only allow the camera on secure (https) pages. Open the app at its https address.</p>}

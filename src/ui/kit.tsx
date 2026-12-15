@@ -1,5 +1,5 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { ChevronDown, ChevronUp, GripVertical, X } from 'lucide-react'
 
 import { haptic } from '../services/haptics'
 export { haptic }
@@ -208,4 +208,79 @@ export function PageSkeleton() {
 
 export function Loading({ label = 'Loading' }: { label?: string }) {
   return <div className="empty" role="status" aria-live="polite"><span className="small">{label}…</span></div>
+}
+
+/** iOS-style switch. Plays a selection haptic on change. */
+export function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: ReactNode; disabled?: boolean }) {
+  const id = useId()
+  return (
+    <div className="toggle-row">
+      <div className="grow"><label htmlFor={id} className="title">{label}</label>{hint && <div className="tiny muted">{hint}</div>}</div>
+      <button id={id} type="button" role="switch" aria-checked={checked} disabled={disabled} className="switch" onClick={() => { haptic('selection'); onChange(!checked) }}><i /></button>
+    </div>
+  )
+}
+
+/** Range slider with a haptic tick at each step. */
+export function Slider({ value, min, max, step, onChange, label, format }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string; format?: (v: number) => string }) {
+  const last = useRef(value)
+  return (
+    <label className="field">
+      <span className="row between"><span>{label}</span><span className="num muted">{format ? format(value) : value}</span></span>
+      <input type="range" className="slider" min={min} max={max} step={step} value={value} aria-label={label}
+        style={{ '--p': `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
+        onChange={e => { const v = Number(e.target.value); if (v !== last.current) { last.current = v; haptic('selection') } onChange(v) }} />
+    </label>
+  )
+}
+
+/**
+ * A list the user can reorder by dragging the handle (touch or mouse), or with the move buttons
+ * (keyboard and screen readers). Calls onChange with the new order when a drag ends.
+ */
+export function SortableList<T>({ items, keyOf, render, onChange, label }: { items: T[]; keyOf: (t: T) => string; render: (t: T, i: number, handle: ReactNode) => ReactNode; onChange: (items: T[]) => void; label: string }) {
+  const [drag, setDrag] = useState<{ from: number; over: number; dy: number } | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const startY = useRef(0)
+  const rowH = useRef(56)
+  const move = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= items.length) return
+    const xs = [...items]; const [x] = xs.splice(from, 1); xs.splice(to, 0, x); onChange(xs); haptic('selection')
+  }
+  const onDown = (i: number) => (e: React.PointerEvent) => {
+    e.preventDefault()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    const row = (e.currentTarget as HTMLElement).closest('[data-sort-row]') as HTMLElement | null
+    rowH.current = row?.offsetHeight || 56
+    startY.current = e.clientY
+    setDrag({ from: i, over: i, dy: 0 }); haptic('light')
+  }
+  const onMove = (e: React.PointerEvent) => {
+    if (!drag) return
+    const dy = e.clientY - startY.current
+    const over = Math.max(0, Math.min(items.length - 1, drag.from + Math.round(dy / rowH.current)))
+    if (over !== drag.over) haptic('selection')
+    setDrag({ ...drag, dy, over })
+  }
+  const onUp = () => { if (drag) { const { from, over } = drag; setDrag(null); if (from !== over) move(from, over) } }
+  return (
+    <div className="list sortable" ref={listRef} aria-label={label} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(null)}>
+      {items.map((t, i) => {
+        let shift = 0
+        if (drag && i !== drag.from) {
+          if (drag.from < drag.over && i > drag.from && i <= drag.over) shift = -rowH.current
+          if (drag.from > drag.over && i < drag.from && i >= drag.over) shift = rowH.current
+        }
+        const style: CSSProperties = drag?.from === i ? { transform: `translateY(${drag.dy}px)`, zIndex: 2, position: 'relative', boxShadow: '0 8px 24px rgba(0,0,0,.18)', background: 'var(--card)' } : { transform: shift ? `translateY(${shift}px)` : undefined, transition: drag ? 'transform .18s ease' : undefined }
+        const handle = (
+          <span className="row" style={{ gap: 0 }}>
+            <button type="button" className="iconbtn sr-only-focusable" aria-label={`Move ${i + 1} up`} disabled={i === 0} onClick={() => move(i, i - 1)}><ChevronUp size={16} /></button>
+            <button type="button" className="iconbtn sr-only-focusable" aria-label={`Move ${i + 1} down`} disabled={i === items.length - 1} onClick={() => move(i, i + 1)}><ChevronDown size={16} /></button>
+            <span className="draghandle" aria-hidden onPointerDown={onDown(i)}><GripVertical size={18} /></span>
+          </span>
+        )
+        return <div key={keyOf(t)} data-sort-row className="sortrow" style={style}>{render(t, i, handle)}</div>
+      })}
+    </div>
+  )
 }

@@ -1,7 +1,8 @@
-import { Fragment, useMemo, useState } from 'react'
-import { Route, Routes, useNavigate } from 'react-router-dom'
+import { Fragment, lazy, useMemo, useState } from 'react'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+const Personalise = lazy(() => import('./Personalise'))
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, LayoutGrid, Link as LinkIcon, Pill, Settings, Target, User, ChevronUp, ChevronDown, Check, Trash2, Plus } from 'lucide-react'
+import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, Palette, Link as LinkIcon, Pill, Settings, Target, User, Check, Trash2, Plus } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { csvOf, deleteEverything, diaryCsv, exportAll, importAll, intakeDays, saveProfile, saveSettings } from '../../db/repo'
@@ -23,7 +24,8 @@ export default function Profile() {
       <Route path="goals" element={<Goals />} />
       <Route path="supplements" element={<Supplements />} />
       <Route path="settings" element={<SettingsPage />} />
-      <Route path="dashboard" element={<DashboardSettings />} />
+      <Route path="dashboard" element={<Navigate to="/profile/personalise/dashboard" replace />} />
+      <Route path="personalise/*" element={<Personalise />} />
       <Route path="notifications" element={<Notifications />} />
       <Route path="integrations" element={<Integrations />} />
       <Route path="ai" element={<AiSettings />} />
@@ -46,8 +48,8 @@ function Menu() {
     { to: 'goals', icon: <Flame size={18} />, title: 'Goals and habits', meta: 'Streaks and weekly targets' },
     { to: 'supplements', icon: <Pill size={18} />, title: 'Supplements', meta: 'Doses, reminders, history' },
     { to: 'ai', icon: <Brain size={18} />, title: 'AI coach', meta: 'Assistant, photo and text logging' },
-    { to: 'settings', icon: <Settings size={18} />, title: 'Settings', meta: 'Units, theme, goals' },
-    { to: 'dashboard', icon: <LayoutGrid size={18} />, title: 'Customise Today', meta: 'Card order and visibility' },
+    { to: 'personalise', icon: <Palette size={18} />, title: 'Personalise', meta: 'Theme, dashboard, tabs, workout and food views' },
+    { to: 'settings', icon: <Settings size={18} />, title: 'Settings', meta: 'Units, time zone, goals' },
     { to: 'notifications', icon: <Bell size={18} />, title: 'Notifications', meta: 'Reminders you choose' },
     { to: 'integrations', icon: <LinkIcon size={18} />, title: 'Integrations', meta: 'Apple Health, Health Connect' },
     { to: 'data', icon: <Database size={18} />, title: 'Your data', meta: 'Export, import, delete' },
@@ -262,6 +264,7 @@ function Supplements() {
 
 function SettingsPage() {
   const { profile: p, toast } = useApp()
+  const nav = useNavigate()
   const set = (patch: Partial<typeof p>) => saveProfile(patch)
   const zones = useMemo(() => { try { return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone') } catch { return ['Europe/London', 'UTC'] } }, [])
   return (
@@ -269,7 +272,7 @@ function SettingsPage() {
       <Back title="Settings" />
       <div className="card">
         <Field label="Name"><input className="input" defaultValue={p.name} onBlur={e => set({ name: e.target.value })} /></Field>
-        <Field label="Appearance"><Seg value={p.theme} onChange={v => set({ theme: v })} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></Field>
+        <button className="li" style={{ padding: '10px 0' }} onClick={() => nav('/profile/personalise/appearance')}><span className="main"><span className="title">Appearance</span><span className="meta">Theme, colours, text size and motion</span></span><ChevronRight size={18} className="faint" /></button>
       </div>
       <div className="card">
         <Field label="Body weight"><Seg value={p.units.weight} onChange={v => set({ units: { ...p.units, weight: v } })} options={[{ value: 'kg', label: 'kg' }, { value: 'st', label: 'st & lb' }, { value: 'lb', label: 'lb' }]} /></Field>
@@ -301,25 +304,6 @@ function SettingsPage() {
         {p.sex === 'female' && <label className="row"><input type="checkbox" checked={!!p.tracksCycle} onChange={e => set({ tracksCycle: e.target.checked })} /><span className="small">Note cycle day in check-ins</span></label>}
       </div>
       <button className="btn" onClick={() => toast('Settings save automatically')}>Done</button>
-    </div>
-  )
-}
-
-const CARD_LABEL: Record<string, string> = { summary: 'Daily summary', nutrition: 'Calories', macros: 'Macros', water: 'Water', weight: 'Weight', workout: 'Training', activity: 'Activity', wellness: 'Recovery' }
-function DashboardSettings() {
-  const { settings } = useApp()
-  const cards = settings.dashboardCards
-  const save = (c: typeof cards) => saveSettings({ dashboardCards: c })
-  return (
-    <div className="page">
-      <Back title="Customise Today" />
-      <div className="list">{cards.map((c, i) => (
-        <div key={c.id} className="li">
-          <input type="checkbox" aria-label={`Show ${CARD_LABEL[c.id]}`} checked={c.visible} onChange={() => save(cards.map(x => (x.id === c.id ? { ...x, visible: !x.visible } : x)))} />
-          <span className="main"><span className="title">{CARD_LABEL[c.id] ?? c.id}</span></span>
-          <button className="iconbtn" aria-label="Move up" disabled={i === 0} onClick={() => { const xs = [...cards]; [xs[i - 1], xs[i]] = [xs[i], xs[i - 1]]; save(xs) }}><ChevronUp size={18} /></button>
-          <button className="iconbtn" aria-label="Move down" disabled={i === cards.length - 1} onClick={() => { const xs = [...cards]; [xs[i + 1], xs[i]] = [xs[i], xs[i + 1]]; save(xs) }}><ChevronDown size={18} /></button>
-        </div>))}</div>
     </div>
   )
 }

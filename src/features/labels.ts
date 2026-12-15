@@ -1,0 +1,1 @@
+export const CARD_LABEL: Record<string, string> = { summary: 'Daily summary', nutrition: 'Calories', macros: 'Macros', water: 'Water', weight: 'Weight', workout: 'Training', activity: 'Activity', wellness: 'Recovery', shortcuts: 'Shortcuts' }
