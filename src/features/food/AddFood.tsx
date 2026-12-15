@@ -9,7 +9,7 @@ import { normaliseSalt, sum, validatePer100 } from '../../core/nutrition'
 import type { FoodItem, MealSlot, Nutrients, Serving } from '../../core/types'
 import { MEAL_SLOTS } from '../../core/types'
 import { Chips, Empty, Field, NumInput, Seg, Sheet, haptic } from '../../ui/kit'
-import { FoodDetailSheet, MEAL_LABEL, SOURCE_LABEL, type DetailResult } from './FoodDetail'
+import { FoodDetailSheet, useMealLabels, SOURCE_LABEL, type DetailResult } from './FoodDetail'
 import { ScanSheet } from './Scanner'
 import { AiFoodSheet } from './AiFood'
 
@@ -34,6 +34,7 @@ export function FoodRow({ f, onClick, sub }: { f: Pick<FoodItem, 'name' | 'brand
  * (recipes, meal plans) it returns the chosen food and amount.
  */
 export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, start }: { date: string; meal?: MealSlot; onClose: () => void; onPick?: (r: DetailResult) => void; title?: string; start?: 'scan' | 'quick' | 'ai' }) {
+  const ML = useMealLabels()
   const { toast } = useApp()
   const [tab, setTab] = useState<Tab>('search')
   const [q, setQ] = useState('')
@@ -103,7 +104,7 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
     { value: 'mine', label: 'My foods' }, { value: 'meals', label: 'Meals' }, { value: 'recipes', label: 'Recipes' },
   ]
   return (
-    <Sheet title={title ?? (onPick ? 'Choose food' : `Add to ${MEAL_LABEL[meal]}`)} onClose={onClose} full>
+    <Sheet title={title ?? (onPick ? 'Choose food' : `Add to ${ML[meal]}`)} onClose={onClose} full>
       <form className="search" role="search" onSubmit={e => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur?.(); void runSearch(q) }}><Search size={18} className="faint" /><input aria-label="Search foods, brands or barcodes" placeholder="Search foods, brands, barcodes" value={q} onChange={e => { setQ(e.target.value); setTab('search') }} autoFocus enterKeyHint="search" type="search" /></form>
       <div className="grid3" style={{ gridTemplateColumns: onPick ? 'repeat(2, minmax(0,1fr))' : 'repeat(4, minmax(0,1fr))' }}>
         <button className="btn sm" onClick={() => setSub('scan')}><Barcode size={16} /> Scan</button>
@@ -150,6 +151,7 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
 }
 
 export function QuickAddSheet({ date, meal: m0, onClose, onDone }: { date: string; meal: MealSlot; onClose: () => void; onDone?: () => void }) {
+  const ML = useMealLabels()
   const { toast } = useApp()
   const [meal, setMeal] = useState(m0)
   const [n, setN] = useState<Partial<Nutrients>>({})
@@ -170,7 +172,7 @@ export function QuickAddSheet({ date, meal: m0, onClose, onDone }: { date: strin
         <NumInput label="Fat" value={n.fat} onChange={v => setN({ ...n, fat: v })} suffix="g" min={0} max={1000} />
       </div>
       {n.kcal != null && kcalFromMacros > 0 && Math.abs(kcalFromMacros - n.kcal) > Math.max(25, n.kcal * 0.15) && <p className="note warn">Macros add up to ~{Math.round(kcalFromMacros)} kcal, which differs from the {n.kcal} kcal entered.</p>}
-      <Field label="Meal"><select className="input" value={meal} onChange={e => setMeal(e.target.value as MealSlot)}>{MEAL_SLOTS.map(s => <option key={s} value={s}>{MEAL_LABEL[s]}</option>)}</select></Field>
+      <Field label="Meal"><select className="input" value={meal} onChange={e => setMeal(e.target.value as MealSlot)}>{MEAL_SLOTS.map(s => <option key={s} value={s}>{ML[s]}</option>)}</select></Field>
       <p className="tiny faint">Leave calories empty to calculate them from macros. Quick adds are marked as estimates.</p>
       <button className="btn primary block" disabled={!kcal} onClick={save}>Add</button>
     </Sheet>

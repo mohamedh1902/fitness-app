@@ -10,7 +10,7 @@ import { sum } from '../../core/nutrition'
 import { MEAL_SLOTS, type MealPlanItem, type MealSlot } from '../../core/types'
 import { Empty, Field, NumInput, Seg, Sheet, haptic } from '../../ui/kit'
 import { AddFoodSheet } from './AddFood'
-import { MEAL_LABEL } from './FoodDetail'
+import { useMealLabels } from './FoodDetail'
 
 export default function Plan() {
   const nav = useNavigate()
@@ -25,6 +25,7 @@ export default function Plan() {
 }
 
 function WeekPlan() {
+  const ML = useMealLabels()
   const { today, targets, toast } = useApp()
   const [week, setWeek] = useState(startOfWeek(today))
   const [adding, setAdding] = useState<{ date: string; meal: MealSlot } | null>(null)
@@ -56,7 +57,7 @@ function WeekPlan() {
             const mi = di.filter(i => i.meal === m)
             return (
               <div key={m} className="stack" style={{ gap: 4 }}>
-                <div className="row between"><span className="small muted">{MEAL_LABEL[m]}</span><button className="iconbtn" style={{ width: 36, height: 36 }} aria-label={`Plan ${MEAL_LABEL[m]} on ${formatDay(d)}`} onClick={() => setAdding({ date: d, meal: m })}><Plus size={16} /></button></div>
+                <div className="row between"><span className="small muted">{ML[m]}</span><button className="iconbtn" style={{ width: 36, height: 36 }} aria-label={`Plan ${ML[m]} on ${formatDay(d)}`} onClick={() => setAdding({ date: d, meal: m })}><Plus size={16} /></button></div>
                 {mi.map(i => <div key={i.id} className="row between small"><span>{i.item.name} <span className="faint">{Math.round(i.item.grams)} {i.item.basis}</span></span><span className="row"><span className="num">{Math.round(i.item.nutrients.kcal)}</span><button className="iconbtn" style={{ width: 32, height: 32 }} aria-label={`Remove ${i.item.name}`} onClick={() => db.mealPlan.delete(i.id)}><Trash2 size={14} /></button></span></div>)}
               </div>
             )
@@ -68,7 +69,7 @@ function WeekPlan() {
         </section>
       )
     })}
-    {adding && <AddFoodSheet date={adding.date} meal={adding.meal} title={`Plan ${MEAL_LABEL[adding.meal]}`} onClose={() => setAdding(null)} onPick={async r => {
+    {adding && <AddFoodSheet date={adding.date} meal={adding.meal} title={`Plan ${ML[adding.meal]}`} onClose={() => setAdding(null)} onPick={async r => {
       const e = buildEntry(r.food, r.serving, r.count, adding.meal, adding.date)
       const it: MealPlanItem = { id: uid(), date: adding.date, meal: adding.meal, item: entryToTemplateItem(e) }
       await db.mealPlan.add(it); setAdding(null); haptic()

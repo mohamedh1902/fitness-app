@@ -6,9 +6,10 @@ import { aiErrorMessage, estimateMeal, fileToBase64, type EstimatedItem } from '
 import type { MealSlot, MealTemplateItem, Nutrients } from '../../core/types'
 import { MEAL_SLOTS } from '../../core/types'
 import { Field, NumInput, Sheet, haptic } from '../../ui/kit'
-import { MEAL_LABEL } from './FoodDetail'
+import { useMealLabels } from './FoodDetail'
 
 export function AiFoodSheet({ date, meal: m0, onClose, onDone }: { date: string; meal: MealSlot; onClose: () => void; onDone?: () => void }) {
+  const ML = useMealLabels()
   const { settings, toast } = useApp()
   const [text, setText] = useState('')
   const [image, setImage] = useState<{ base64: string; mediaType: 'image/jpeg'; preview: string } | null>(null)
@@ -77,7 +78,7 @@ export function AiFoodSheet({ date, meal: m0, onClose, onDone }: { date: string;
           </div>
         ))}
         {items.length > 0 && <div className="row between"><b>Total</b><span className="num">{Math.round(items.reduce((a, i) => a + i.kcal, 0))} kcal · P {Math.round(items.reduce((a, i) => a + i.protein, 0))} g</span></div>}
-        <Field label="Meal"><select className="input" value={meal} onChange={e => setMeal(e.target.value as MealSlot)}>{MEAL_SLOTS.map(s => <option key={s} value={s}>{MEAL_LABEL[s]}</option>)}</select></Field>
+        <Field label="Meal"><select className="input" value={meal} onChange={e => setMeal(e.target.value as MealSlot)}>{MEAL_SLOTS.map(s => <option key={s} value={s}>{ML[s]}</option>)}</select></Field>
         <div className="grid2"><button className="btn" onClick={() => setItems(null)}>Start over</button><button className="btn primary" disabled={!items.length} onClick={confirm}>Log as estimates</button></div>
       </>}
     </Sheet>

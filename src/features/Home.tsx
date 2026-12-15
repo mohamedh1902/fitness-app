@@ -93,11 +93,17 @@ export function Home() {
       <div className="card" key="water">
         <div className="cardhead"><span className="label"><Droplet size={16} color="var(--water)" /> Water</span><span className="num small muted">{+(water.total / 1000).toFixed(2)} / {+(water.goal / 1000).toFixed(2)} L</span></div>
         <Bar value={water.total} max={water.goal} color="var(--water)" label="Water intake" />
+        {half('water') ? (
+          <div className="grid2" style={{ gap: 6 }}>
+            <button className="btn sm" onClick={() => water.add(250)} aria-label="Add a 250 ml glass">+250</button>
+            <button className="btn sm" onClick={() => water.add(500)} aria-label="Add a 500 ml bottle">+500</button>
+          </div>
+        ) : (
         <div className="row">
           <button className="btn sm" onClick={() => water.add(-250)} aria-label="Remove 250 ml" disabled={water.total < 250}><Minus size={16} /></button>
           <button className="btn sm grow" onClick={() => water.add(250)}>+ Glass 250 ml</button>
           <button className="btn sm grow" onClick={() => water.add(500)}>+ Bottle 500 ml</button>
-        </div>
+        </div>)}
       </div>
     ),
     weight: (
@@ -129,7 +135,13 @@ export function Home() {
     ),
     activity: (
       <button className="card tap" key="activity" onClick={() => setSheet('steps')} aria-label="Edit today's activity">
-        <div className="cardhead"><span className="label"><Footprints size={16} /> Activity</span><span className="tag">manual entry</span></div>
+        <div className="cardhead"><span className="label"><Footprints size={16} /> Activity</span>{!half('activity') && <span className="tag">manual entry</span>}</div>
+        {half('activity') ? (
+          <div className="row" style={{ gap: 10 }}>
+            <Ring value={activity?.steps ?? 0} max={profile.stepGoal} size={56} stroke={7} color="var(--good)" label="Steps progress"><Activity size={16} /></Ring>
+            <div><div className="tiny muted">Steps</div><div className="num"><b>{activity?.steps?.toLocaleString('en-GB') ?? '—'}</b></div><div className="tiny muted">{Math.round(exerciseMin)} min exercise</div></div>
+          </div>
+        ) : <>
         <div className="row" style={{ gap: 16 }}>
           <Ring value={activity?.steps ?? 0} max={profile.stepGoal} size={72} stroke={8} color="var(--good)" label="Steps progress"><Activity size={18} /></Ring>
           <div className="grid3 grow">
@@ -139,14 +151,15 @@ export function Home() {
           </div>
         </div>
         {targets.expenditure && <span className="tiny muted dx">Estimated total expenditure: <b>{targets.expenditure.estimate.toLocaleString('en-GB')} kcal/day</b> ({targets.expenditure.confidence === 'insufficient' ? 'starting estimate' : `${targets.expenditure.confidence} confidence`}){activity?.activeKcal != null && ` · active energy from watch ${activity.activeKcal} kcal`}</span>}
+        </>}
       </button>
     ),
     wellness: (
       <button className="card tap" key="wellness" onClick={() => setSheet('checkin')} aria-label="Daily wellness check-in">
         <div className="cardhead"><span className="label"><HeartPulse size={16} /> Recovery</span>{ready.score != null && <span className="tag">estimate</span>}</div>
-        {!todayCheckin ? <div className="row between"><span className="muted small">How are you today? 30-second check-in.</span><span className="btn sm primary">Check in</span></div> : (
+        {!todayCheckin ? <div className={half('wellness') ? 'stack' : 'row between'}><span className="muted small">{half('wellness') ? 'How are you today?' : 'How are you today? 30-second check-in.'}</span><span className="btn sm primary">Check in</span></div> : (
           <div className="row" style={{ gap: 16 }}>
-            {ready.score != null && <Ring value={ready.score} max={100} size={72} stroke={8} color={ready.score >= 70 ? 'var(--good)' : ready.score >= 45 ? 'var(--warn)' : 'var(--bad)'} label={`Readiness ${ready.score}`}><b className="num">{ready.score}</b></Ring>}
+            {ready.score != null && <Ring value={ready.score} max={100} size={half('wellness') ? 52 : 72} stroke={8} color={ready.score >= 70 ? 'var(--good)' : ready.score >= 45 ? 'var(--warn)' : 'var(--bad)'} label={`Readiness ${ready.score}`}><b className="num">{ready.score}</b></Ring>}
             <div className="stack grow">
               <b>{ready.label}</b>
               <span className="small muted row" style={{ gap: 10 }}>{todayCheckin.sleepHours != null && <span className="row" style={{ gap: 4 }}><Moon size={14} />{todayCheckin.sleepHours} h</span>}{todayCheckin.restingHr != null && <span>{todayCheckin.restingHr} bpm</span>}</span>
