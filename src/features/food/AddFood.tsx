@@ -187,7 +187,8 @@ export function CustomFoodSheet({ seed, onClose, onSaved }: { seed?: Partial<Foo
   const [servingLabel, setServingLabel] = useState(seed?.servings?.[0]?.label ?? '')
   const [errs, setErrs] = useState<string[]>([])
   const p = f.per100 ?? ({} as Nutrients)
-  const set = (k: keyof Nutrients, v?: number) => setF({ ...f, per100: { ...p, [k]: v } as Nutrients })
+  // functional update: several fields can change before the next render (fast typing, autofill)
+  const set = (k: keyof Nutrients, v?: number) => setF(cur => ({ ...cur, per100: { ...(cur.per100 ?? {}), [k]: v } as Nutrients }))
   const save = async () => {
     const factor = basisMode === 'serving' ? 100 / (servingG ?? 0) : 1
     if (basisMode === 'serving' && !(servingG && servingG > 0)) return setErrs(['Enter the serving size to convert label values'])
@@ -211,12 +212,12 @@ export function CustomFoodSheet({ seed, onClose, onSaved }: { seed?: Partial<Foo
     <Sheet title={seed?.id ? 'Correct food' : 'Create food'} onClose={onClose} full>
       {seed?.barcode && !seed.id && <p className="note">Barcode <b className="num">{seed.barcode}</b> isn't in Open Food Facts. Enter the label values below; it'll be saved to your foods for next time. You can also <a href={offContributeUrl(seed.barcode)} target="_blank" rel="noreferrer">add it to Open Food Facts</a> to help others.</p>}
       {seed?.source === 'off' && <p className="note">Your corrected version is saved as your own food and used whenever you scan this barcode.</p>}
-      <Field label="Name"><input className="input" value={f.name ?? ''} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+      <Field label="Name"><input className="input" value={f.name ?? ''} onChange={e => setF(cur => ({ ...cur, name: e.target.value }))} /></Field>
       <div className="grid2">
-        <Field label="Brand (optional)"><input className="input" value={f.brand ?? ''} onChange={e => setF({ ...f, brand: e.target.value })} /></Field>
-        <Field label="Barcode (optional)"><input className="input num" inputMode="numeric" value={f.barcode ?? ''} onChange={e => setF({ ...f, barcode: e.target.value.replace(/\D/g, '') })} /></Field>
+        <Field label="Brand (optional)"><input className="input" value={f.brand ?? ''} onChange={e => setF(cur => ({ ...cur, brand: e.target.value }))} /></Field>
+        <Field label="Barcode (optional)"><input className="input num" inputMode="numeric" value={f.barcode ?? ''} onChange={e => setF(cur => ({ ...cur, barcode: e.target.value.replace(/\D/g, '') }))} /></Field>
       </div>
-      <Field label="Measured in"><Seg value={f.basis ?? 'g'} onChange={v => setF({ ...f, basis: v })} options={[{ value: 'g', label: 'Grams' }, { value: 'ml', label: 'Millilitres' }]} /></Field>
+      <Field label="Measured in"><Seg value={f.basis ?? 'g'} onChange={v => setF(cur => ({ ...cur, basis: v }))} options={[{ value: 'g', label: 'Grams' }, { value: 'ml', label: 'Millilitres' }]} /></Field>
       <div className="grid2">
         <NumInput label={`Serving size (${f.basis})`} value={servingG} onChange={setServingG} min={0} max={10000} />
         <Field label="Serving name"><input className="input" value={servingLabel} placeholder="e.g. 1 bar" onChange={e => setServingLabel(e.target.value)} /></Field>

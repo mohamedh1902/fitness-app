@@ -21,7 +21,11 @@ export function Sheet({ title, onClose, children, full, footer, actions }: { tit
       if (sheets[sheets.length - 1] === ref.current) close.current()
     }
     document.addEventListener('keydown', onKey)
-    const t = setTimeout(() => ref.current?.querySelector<HTMLElement>('[autofocus], input, button:not(.iconbtn)')?.focus({ preventScroll: true }), 50)
+    const t = setTimeout(() => {
+      // never take focus from a field the user (or autofill) is already in
+      if (ref.current && ref.current.contains(document.activeElement)) return
+      ref.current?.querySelector<HTMLElement>('[autofocus], input, button:not(.iconbtn)')?.focus({ preventScroll: true })
+    }, 50)
     document.body.style.overflow = 'hidden'
     return () => {
       document.removeEventListener('keydown', onKey); clearTimeout(t)
