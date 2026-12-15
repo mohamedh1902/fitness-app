@@ -1,0 +1,41 @@
+/// <reference types="vitest/config" />
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
+
+export default defineConfig({
+  plugins: [
+    react(),
+    // ARTIFACT_PREVIEW builds for sandboxed viewers that refuse service workers.
+    !process.env.ARTIFACT_PREVIEW && VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      manifest: {
+        name: 'Fitness & Wellness',
+        short_name: 'Fitness',
+        description: 'Food, adaptive calorie coaching, strength training, activity and wellness in one app.',
+        theme_color: '#111827',
+        background_color: '#111827',
+        display: 'standalone',
+        orientation: 'portrait',
+        start_url: './',
+        scope: './',
+        lang: 'en-GB',
+        icons: [
+          { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png}'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        navigateFallback: 'index.html',
+        // Food lookups are live data: always go to the network, never serve a stale cached answer.
+        runtimeCaching: [{ urlPattern: /openfoodfacts\.org/, handler: 'NetworkOnly' }],
+      },
+    }),
+  ],
+  base: './',
+  test: { include: ['tests/unit/**/*.test.ts'], environment: 'node' },
+})

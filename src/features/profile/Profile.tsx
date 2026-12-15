@@ -1,0 +1,444 @@
+import { Fragment, useMemo, useState } from 'react'
+import { Route, Routes, useNavigate } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, LayoutGrid, Link as LinkIcon, Pill, Settings, Target, User, ChevronUp, ChevronDown, Check, Trash2, Plus } from 'lucide-react'
+import { useApp } from '../../app/ctx'
+import { db, uid } from '../../db/db'
+import { csvOf, deleteEverything, diaryCsv, exportAll, importAll, intakeDays, saveProfile, saveSettings } from '../../db/repo'
+import { addDays, ageFrom, dateRange, formatDay, startOfWeek } from '../../core/dates'
+import { calorieTarget, defaultRate } from '../../core/energy'
+import { weeklyCheckin } from '../../core/coaching'
+import { sum } from '../../core/nutrition'
+import type { DietPreset, GoalType, MacroSettings, NotificationPrefs, Sex, Supplement } from '../../core/types'
+import { fmtWeight } from '../../core/units'
+import { Field, NumInput, Seg, Sheet, Chips } from '../../ui/kit'
+import { HeightInput, WeightInput } from '../../ui/inputs'
+import { DEFAULT_MODEL } from '../../services/ai'
+
+export default function Profile() {
+  return (
+    <Routes>
+      <Route index element={<Menu />} />
+      <Route path="targets" element={<Targets />} />
+      <Route path="goals" element={<Goals />} />
+      <Route path="supplements" element={<Supplements />} />
+      <Route path="settings" element={<SettingsPage />} />
+      <Route path="dashboard" element={<DashboardSettings />} />
+      <Route path="notifications" element={<Notifications />} />
+      <Route path="integrations" element={<Integrations />} />
+      <Route path="ai" element={<AiSettings />} />
+      <Route path="data" element={<DataPage />} />
+      <Route path="about" element={<About />} />
+    </Routes>
+  )
+}
+
+function Back({ title }: { title: string }) {
+  const nav = useNavigate()
+  return <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav('/profile')}><ChevronLeft /></button><h2 className="grow">{title}</h2></header>
+}
+
+function Menu() {
+  const nav = useNavigate()
+  const { profile, targets } = useApp()
+  const items = [
+    { to: 'targets', icon: <Target size={18} />, title: 'Targets and coaching', meta: `${targets.calories.toLocaleString('en-GB')} kcal · ${targets.macros.protein} g protein` },
+    { to: 'goals', icon: <Flame size={18} />, title: 'Goals and habits', meta: 'Streaks and weekly targets' },
+    { to: 'supplements', icon: <Pill size={18} />, title: 'Supplements', meta: 'Doses, reminders, history' },
+    { to: 'ai', icon: <Brain size={18} />, title: 'AI coach', meta: 'Assistant, photo and text logging' },
+    { to: 'settings', icon: <Settings size={18} />, title: 'Settings', meta: 'Units, theme, goals' },
+    { to: 'dashboard', icon: <LayoutGrid size={18} />, title: 'Customise Today', meta: 'Card order and visibility' },
+    { to: 'notifications', icon: <Bell size={18} />, title: 'Notifications', meta: 'Reminders you choose' },
+    { to: 'integrations', icon: <LinkIcon size={18} />, title: 'Integrations', meta: 'Apple Health, Health Connect' },
+    { to: 'data', icon: <Database size={18} />, title: 'Your data', meta: 'Export, import, delete' },
+    { to: 'about', icon: <Info size={18} />, title: 'How the maths works', meta: 'Trend weight, expenditure, progression' },
+  ]
+  return (
+    <div className="page">
+      <header className="pagehead"><div className="row"><span className="icon-badge" style={{ width: 48, height: 48, borderRadius: 16 }}><User /></span><div><h1>{profile.name || 'You'}</h1><span className="small muted">{{ lose: 'Losing fat', maintain: 'Maintaining', gain: 'Building', recomp: 'Recomposition' }[profile.goal]}{targets.weight ? ` · ${fmtWeight(targets.weight, profile.units.weight)}` : ''}</span></div></div></header>
+      <div className="list">{items.map(i => <button key={i.to} className="li" onClick={() => nav(`/profile/${i.to}`)}><span className="icon-badge">{i.icon}</span><span className="main"><span className="title">{i.title}</span><span className="meta">{i.meta}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
+    </div>
+  )
+}
+
+function Targets() {
+  const { profile: p, targets: t, today, toast } = useApp()
+  const [edit, setEdit] = useState(false)
+  const [macroEdit, setMacroEdit] = useState(false)
+  const coverage = useLiveQuery(async () => (await intakeDays(addDays(today, -13), today)).length / 14, [today], 0)
+  const lastCheckin = useLiveQuery(() => db.checkins.orderBy('date').last())
+  const exp = t.expenditure
+  const suggestion = exp && t.weight && p.calorieTarget ? weeklyCheckin(p, exp, t.stats, p.calorieTarget, coverage) : null
+  const due = !lastCheckin || lastCheckin.date <= addDays(today, -7)
+  const decide = async (accept: boolean) => {
+    if (!suggestion) return
+    await db.checkins.add({ id: uid(), date: today, expenditure: exp!.estimate, confidence: exp!.confidence, previousTarget: suggestion.currentTarget, suggestedTarget: suggestion.suggestedTarget, accepted: accept, reason: suggestion.reasons.join(' '), createdAt: Date.now() })
+    if (accept && suggestion.status === 'adjust') { await saveProfile({ calorieTarget: suggestion.suggestedTarget }); toast(`Target updated to ${suggestion.suggestedTarget} kcal`) } else toast('Check-in recorded')
+  }
+  return (
+    <div className="page">
+      <Back title="Targets and coaching" />
+      <div className="card">
+        <div className="row between"><div><div className="tiny muted">Daily target</div><div className="big num">{t.calories.toLocaleString('en-GB')} <span className="small muted">kcal</span></div></div><button className="btn sm" onClick={() => setEdit(true)}>Edit goal</button></div>
+        <div className="grid3 center">
+          <div><div className="mid num" style={{ color: 'var(--protein)' }}>{t.macros.protein}g</div><div className="tiny muted">Protein</div></div>
+          <div><div className="mid num" style={{ color: 'var(--carbs)' }}>{t.macros.carbs}g</div><div className="tiny muted">Carbs</div></div>
+          <div><div className="mid num" style={{ color: 'var(--fat)' }}>{t.macros.fat}g</div><div className="tiny muted">Fat</div></div>
+        </div>
+        {t.macros.notes.map(n => <p key={n} className="note warn">{n}</p>)}
+        <button className="btn sm" onClick={() => setMacroEdit(true)}>Macro settings</button>
+      </div>
+
+      <div className="card">
+        <h3>Energy</h3>
+        <dl className="kv">
+          <dt>BMR</dt><dd>{t.bmr ? `${Math.round(t.bmr.value)} kcal` : '—'} <span className="est">estimate</span></dd>
+          <dt>Starting maintenance (formula)</dt><dd>{t.formulaTdee ? `${t.formulaTdee} kcal` : '—'} <span className="est">estimate</span></dd>
+          <dt>Adaptive expenditure</dt><dd>{exp ? `${exp.estimate} kcal` : '—'} <span className="est">{exp?.confidence === 'insufficient' ? 'not enough data' : `${exp?.confidence ?? ''} confidence`}</span></dd>
+          {exp?.window && <><dt>Last 4 weeks</dt><dd>{Math.round(exp.window.avgIntake)} kcal avg intake, {exp.window.kgPerWeek >= 0 ? '+' : ''}{exp.window.kgPerWeek.toFixed(2)} kg/wk</dd></>}
+          <dt>Food logged (last 14 days)</dt><dd>{Math.round(coverage * 100)}%</dd>
+        </dl>
+        {exp?.needs.map(n => <p key={n} className="small muted">• {n}</p>)}
+        {t.missing.length > 0 && <p className="note warn">Add your {t.missing.join(', ')} to calculate BMR.</p>}
+      </div>
+
+      {suggestion && p.targetMode === 'coached' && <div className="card" style={{ borderColor: due ? 'var(--accent)' : undefined }}>
+        <div className="cardhead"><h3>Weekly check-in</h3><span className="tag">{due ? 'due' : `last ${formatDay(lastCheckin!.date)}`}</span></div>
+        <b>{suggestion.headline}</b>
+        <ul style={{ margin: 0, paddingLeft: 18 }} className="small">{suggestion.reasons.map(r => <li key={r}>{r}</li>)}</ul>
+        {suggestion.status === 'adjust' ? <div className="grid2"><button className="btn" onClick={() => decide(false)}>Keep {suggestion.currentTarget}</button><button className="btn primary" onClick={() => decide(true)}>Use {suggestion.suggestedTarget} kcal</button></div>
+          : <button className="btn" onClick={() => decide(false)}>Mark check-in done</button>}
+        <p className="tiny faint">Nothing changes unless you accept. Adjustments are limited to 200 kcal a week and paused when logging is incomplete.</p>
+      </div>}
+      {p.targetMode === 'manual' && <p className="note">Manual target mode: coaching suggestions are off. Switch to coached in Edit goal.</p>}
+      {edit && <GoalEditor onClose={() => setEdit(false)} />}
+      {macroEdit && <MacroEditor onClose={() => setMacroEdit(false)} />}
+    </div>
+  )
+}
+
+function GoalEditor({ onClose }: { onClose: () => void }) {
+  const { profile, targets, today, toast } = useApp()
+  const [p, setP] = useState(profile)
+  const w = targets.weight
+  const recalc = () => (targets.expenditure && w ? calorieTarget(targets.expenditure.estimate, p.rateKgPerWeek, w, p.sex, targets.bmr?.value).target : undefined)
+  const age = p.birthDate ? ageFrom(p.birthDate, today) : undefined
+  return (
+    <Sheet title="Goal and details" onClose={onClose} full>
+      <Field label="Goal"><Seg<GoalType> value={p.goal} onChange={g => setP({ ...p, goal: g, rateKgPerWeek: w ? defaultRate(g, w) : 0 })} options={[{ value: 'lose', label: 'Lose' }, { value: 'maintain', label: 'Maintain' }, { value: 'gain', label: 'Gain' }, { value: 'recomp', label: 'Recomp' }]} /></Field>
+      {(p.goal === 'lose' || p.goal === 'gain') && <NumInput label={`Rate (kg per week, ${p.goal === 'lose' ? 'loss' : 'gain'})`} value={Math.abs(p.rateKgPerWeek)} onChange={v => v != null && setP({ ...p, rateKgPerWeek: (p.goal === 'lose' ? -1 : 1) * v })} min={0} max={1.5} />}
+      <WeightInput label="Goal weight" kg={p.goalWeightKg} unit={p.units.weight} onChange={v => setP({ ...p, goalWeightKg: v })} />
+      <Field label="Sex (metabolic equation)"><Seg<Sex | 'na'> value={p.sex ?? 'na'} onChange={v => setP({ ...p, sex: v === 'na' ? undefined : v })} options={[{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }, { value: 'na', label: 'Not set' }]} /></Field>
+      <Field label={`Date of birth${age ? ` (age ${age})` : ''}`}><input className="input" type="date" value={p.birthDate ?? ''} max={today} onChange={e => setP({ ...p, birthDate: e.target.value || undefined })} /></Field>
+      <HeightInput cm={p.heightCm} unit={p.units.height} onChange={v => setP({ ...p, heightCm: v })} />
+      <div className="grid2">
+        <NumInput label="Typical steps" value={p.stepsPerDay} onChange={v => setP({ ...p, stepsPerDay: v })} min={0} max={50000} />
+        <NumInput label="Training days/week" value={p.trainingDaysPerWeek} onChange={v => setP({ ...p, trainingDaysPerWeek: v })} min={0} max={14} />
+      </div>
+      <NumInput label="Measured body fat % (DEXA etc.)" value={p.bodyFatPct} onChange={v => setP({ ...p, bodyFatPct: v })} suffix="%" min={3} max={60} />
+      <Field label="Target mode"><Seg value={p.targetMode} onChange={m => setP({ ...p, targetMode: m })} options={[{ value: 'coached', label: 'Coached (weekly check-ins)' }, { value: 'manual', label: 'Manual' }]} /></Field>
+      <NumInput label="Daily calorie target" value={p.calorieTarget} onChange={v => setP({ ...p, calorieTarget: v })} suffix="kcal" min={800} max={8000} />
+      <button className="btn sm" onClick={() => { const r = recalc(); if (r) setP({ ...p, calorieTarget: r }) }} disabled={!targets.expenditure}>Recalculate from current expenditure{targets.expenditure ? ` (${recalc()} kcal)` : ''}</button>
+      <button className="btn primary block" onClick={async () => { await saveProfile(p); toast('Saved'); onClose() }}>Save</button>
+    </Sheet>
+  )
+}
+
+function MacroEditor({ onClose }: { onClose: () => void }) {
+  const { profile, toast } = useApp()
+  const [m, setM] = useState<MacroSettings>(profile.macros)
+  const ratioOk = Math.abs(m.proteinPct + m.carbPct + m.fatPct - 100) < 0.5
+  return (
+    <Sheet title="Macros" onClose={onClose}>
+      <Seg value={m.mode} onChange={mode => setM({ ...m, mode, manual: m.manual ?? { protein: 150, carbs: 200, fat: 70 } })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'ratio', label: 'Percentages' }, { value: 'manual', label: 'Fixed grams' }]} />
+      {m.mode === 'auto' && <>
+        <NumInput label="Protein (g per kg body weight)" value={m.proteinGPerKg} onChange={v => v && setM({ ...m, proteinGPerKg: v })} min={0.8} max={3.3} />
+        <Field label="Style"><Chips<DietPreset> value={m.preset} onChange={v => setM({ ...m, preset: v })} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'high-carb', label: 'Higher carb' }, { value: 'low-carb', label: 'Lower carb' }, { value: 'low-fat', label: 'Lower fat' }, { value: 'keto', label: 'Keto' }]} /></Field>
+        <p className="tiny faint">Protein is fixed first, then fat (never below 0.6 g/kg), carbohydrate fills the rest. Macros update automatically when your calorie target changes.</p>
+      </>}
+      {m.mode === 'ratio' && <><div className="grid3">
+        <NumInput label="Protein %" value={m.proteinPct} onChange={v => setM({ ...m, proteinPct: v ?? 0 })} min={0} max={100} />
+        <NumInput label="Carbs %" value={m.carbPct} onChange={v => setM({ ...m, carbPct: v ?? 0 })} min={0} max={100} />
+        <NumInput label="Fat %" value={m.fatPct} onChange={v => setM({ ...m, fatPct: v ?? 0 })} min={0} max={100} />
+      </div>{!ratioOk && <p className="err">Percentages must add up to 100 (currently {m.proteinPct + m.carbPct + m.fatPct}).</p>}</>}
+      {m.mode === 'manual' && m.manual && <><div className="grid3">
+        <NumInput label="Protein g" value={m.manual.protein} onChange={v => setM({ ...m, manual: { ...m.manual!, protein: v ?? 0 } })} min={0} />
+        <NumInput label="Carbs g" value={m.manual.carbs} onChange={v => setM({ ...m, manual: { ...m.manual!, carbs: v ?? 0 } })} min={0} />
+        <NumInput label="Fat g" value={m.manual.fat} onChange={v => setM({ ...m, manual: { ...m.manual!, fat: v ?? 0 } })} min={0} />
+      </div><p className="small muted">= {m.manual.protein * 4 + m.manual.carbs * 4 + m.manual.fat * 9} kcal</p></>}
+      <NumInput label="Fibre target (g)" value={m.fibreG} onChange={v => setM({ ...m, fibreG: v ?? 30 })} min={0} max={100} />
+      <button className="btn primary block" disabled={m.mode === 'ratio' && !ratioOk} onClick={async () => { await saveProfile({ macros: m }); toast('Macros saved'); onClose() }}>Save</button>
+    </Sheet>
+  )
+}
+
+function Goals() {
+  const { profile, targets, today } = useApp()
+  const from = addDays(today, -59)
+  const data = useLiveQuery(async () => {
+    const [entries, water, act, well, weights, sessions] = await Promise.all([
+      db.entries.where('date').between(from, today, true, true).toArray(), db.water.where('date').between(from, today, true, true).toArray(),
+      db.activity.where('date').between(from, today, true, true).toArray(), db.wellness.where('date').between(from, today, true, true).toArray(),
+      db.weights.where('date').between(from, today, true, true).toArray(), db.sessions.where('date').between(from, today, true, true).toArray(),
+    ])
+    return { entries, water, act, well, weights, sessions }
+  }, [from, today])
+  if (!data) return null
+  const days = dateRange(from, today)
+  const day = (d: string) => {
+    const es = data.entries.filter(e => e.date === d)
+    const n = sum(es.map(e => e.nutrients))
+    return {
+      protein: es.length > 0 && n.protein >= targets.macros.protein * 0.9,
+      calories: es.length > 0 && Math.abs(n.kcal - targets.calories) <= targets.calories * 0.1,
+      logged: es.length > 0,
+      water: data.water.filter(w => w.date === d).reduce((a, w) => a + w.ml, 0) >= profile.waterGoalMl,
+      steps: (data.act.find(a => a.date === d)?.steps ?? 0) >= profile.stepGoal,
+      sleep: (data.well.find(w => w.date === d)?.sleepHours ?? 0) >= profile.sleepGoalH,
+      weighin: data.weights.some(w => w.date === d),
+      checkin: data.well.some(w => w.date === d),
+    }
+  }
+  const per = days.map(d => ({ d, ...day(d) }))
+  type K = 'protein' | 'calories' | 'logged' | 'water' | 'steps' | 'sleep' | 'weighin' | 'checkin'
+  const streak = (k: K) => { let s = 0; for (let i = per.length - 1; i >= 0; i--) { if (per[i][k]) s++; else if (i === per.length - 1) continue; else break } return s }
+  const week = (k: K) => per.filter(p => p.d >= startOfWeek(today) && p[k]).length
+  const trainedThisWeek = data.sessions.filter(s => s.status === 'completed' && s.date >= startOfWeek(today)).length
+  const habits: { k: K; label: string }[] = [
+    { k: 'logged', label: 'Logged food' }, { k: 'protein', label: `Protein ≥ 90% (${targets.macros.protein} g)` }, { k: 'calories', label: 'Calories within ±10%' },
+    { k: 'steps', label: `${profile.stepGoal.toLocaleString('en-GB')} steps` }, { k: 'water', label: `${profile.waterGoalMl / 1000} L water` }, { k: 'sleep', label: `${profile.sleepGoalH} h sleep` },
+    { k: 'weighin', label: 'Weighed in' }, { k: 'checkin', label: 'Wellness check-in' },
+  ]
+  return (
+    <div className="page">
+      <Back title="Goals and habits" />
+      <div className="card"><div className="row between"><div><div className="tiny muted">Training this week</div><div className="mid num">{trainedThisWeek} / {profile.trainingGoalPerWeek}</div></div><div className="bar" style={{ width: 120 }}><i style={{ width: `${Math.min(100, (trainedThisWeek / Math.max(1, profile.trainingGoalPerWeek)) * 100)}%` }} /></div></div></div>
+      {habits.map(h => (
+        <div key={h.k} className="card">
+          <div className="cardhead"><b>{h.label}</b><span className="tag accent">{streak(h.k)} day streak</span></div>
+          <div className="heat" role="img" aria-label={`${h.label}: last 28 days`}>{per.slice(-28).map(p => <i key={p.d} title={p.d} style={{ background: p[h.k] ? 'var(--accent)' : undefined }} />)}</div>
+          <span className="tiny muted">{week(h.k)} of 7 days this week · {per.filter(p => p[h.k]).length} of the last 60 days</span>
+        </div>
+      ))}
+      <p className="small muted">Missed days happen. Streaks show patterns, not pass/fail; the weekly count matters more than any single day.</p>
+    </div>
+  )
+}
+
+function Supplements() {
+  const { today, toast } = useApp()
+  const list = useLiveQuery(() => db.supplements.toArray(), [], [])
+  const logs = useLiveQuery(() => db.supplementLogs.where('date').between(addDays(today, -13), today, true, true).toArray(), [today], [])
+  const [edit, setEdit] = useState<Partial<Supplement> | null>(null)
+  return (
+    <div className="page">
+      <Back title="Supplements" />
+      <p className="small muted">Track what you take. The app doesn't recommend supplements or make health claims.</p>
+      {list.map(s => {
+        const taken = logs.filter(l => l.supplementId === s.id && l.date === today).length
+        return (
+          <div key={s.id} className="card">
+            <div className="cardhead"><div><b>{s.name}</b><div className="small muted">{s.dose} {s.unit} · {s.frequency}{s.times.length ? ` · ${s.times.join(', ')}` : ''}</div></div><button className="btn sm" onClick={() => setEdit(s)}>Edit</button></div>
+            <div className="row between">
+              <button className={`btn sm ${taken ? '' : 'primary'}`} onClick={async () => { await db.supplementLogs.add({ id: uid(), date: today, supplementId: s.id, at: Date.now() }); toast(`${s.name} logged`) }}><Check size={16} /> {taken ? `Taken ×${taken} today` : 'Mark taken'}</button>
+              <div className="heat" style={{ width: 160, gridTemplateColumns: 'repeat(14, 1fr)' }} aria-label="Last 14 days">{dateRange(addDays(today, -13), today).map(d => <i key={d} style={{ background: logs.some(l => l.supplementId === s.id && l.date === d) ? 'var(--good)' : undefined }} />)}</div>
+            </div>
+          </div>
+        )
+      })}
+      <button className="btn block" onClick={() => setEdit({ name: '', dose: 1, unit: 'capsule', times: [], frequency: 'daily', active: true })}><Plus size={18} /> Add supplement</button>
+      {edit && <Sheet title={edit.id ? 'Edit supplement' : 'Add supplement'} onClose={() => setEdit(null)}>
+        <Field label="Name"><input className="input" value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} /></Field>
+        <div className="grid2"><NumInput label="Dose" value={edit.dose} onChange={v => setEdit({ ...edit, dose: v })} min={0} /><Field label="Unit"><input className="input" value={edit.unit} onChange={e => setEdit({ ...edit, unit: e.target.value })} /></Field></div>
+        <Field label="Frequency"><select className="input" value={edit.frequency} onChange={e => setEdit({ ...edit, frequency: e.target.value as Supplement['frequency'] })}><option value="daily">Daily</option><option value="training-days">Training days</option><option value="weekly">Weekly</option><option value="as-needed">As needed</option></select></Field>
+        <Field label="Reminder time (optional)"><input className="input" type="time" value={edit.times?.[0] ?? ''} onChange={e => setEdit({ ...edit, times: e.target.value ? [e.target.value] : [] })} /></Field>
+        <p className="tiny faint">For nutrition from things like protein powder, log them in the diary under Supplements so they count towards your totals.</p>
+        <button className="btn primary block" disabled={!edit.name?.trim()} onClick={async () => { await db.supplements.put({ id: edit.id ?? uid(), createdAt: Date.now(), ...edit, name: edit.name!.trim() } as Supplement); setEdit(null) }}>Save</button>
+        {edit.id && <button className="btn danger block" onClick={async () => { await db.supplements.delete(edit.id!); setEdit(null) }}><Trash2 size={16} /> Delete</button>}
+      </Sheet>}
+    </div>
+  )
+}
+
+function SettingsPage() {
+  const { profile: p, toast } = useApp()
+  const set = (patch: Partial<typeof p>) => saveProfile(patch)
+  const zones = useMemo(() => { try { return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone') } catch { return ['Europe/London', 'UTC'] } }, [])
+  return (
+    <div className="page">
+      <Back title="Settings" />
+      <div className="card">
+        <Field label="Name"><input className="input" defaultValue={p.name} onBlur={e => set({ name: e.target.value })} /></Field>
+        <Field label="Appearance"><Seg value={p.theme} onChange={v => set({ theme: v })} options={[{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></Field>
+      </div>
+      <div className="card">
+        <Field label="Body weight"><Seg value={p.units.weight} onChange={v => set({ units: { ...p.units, weight: v } })} options={[{ value: 'kg', label: 'kg' }, { value: 'st', label: 'st & lb' }, { value: 'lb', label: 'lb' }]} /></Field>
+        <Field label="Height"><Seg value={p.units.height} onChange={v => set({ units: { ...p.units, height: v } })} options={[{ value: 'cm', label: 'cm' }, { value: 'ftin', label: 'ft & in' }]} /></Field>
+        <Field label="Measurements"><Seg value={p.units.length} onChange={v => set({ units: { ...p.units, length: v } })} options={[{ value: 'cm', label: 'cm' }, { value: 'in', label: 'in' }]} /></Field>
+        <Field label="Energy"><Seg value={p.units.energy} onChange={v => set({ units: { ...p.units, energy: v } })} options={[{ value: 'kcal', label: 'kcal' }, { value: 'kj', label: 'kJ' }]} /></Field>
+        <Field label="Time zone (sets when your day starts)"><select className="input" value={p.timeZone} onChange={e => set({ timeZone: e.target.value })}>{zones.map(z => <option key={z} value={z}>{z}</option>)}</select></Field>
+        <Field label="Currency (meal budgets)"><select className="input" value={p.currency} onChange={e => set({ currency: e.target.value })}>{['GBP', 'EUR', 'USD', 'AUD', 'CAD'].map(c => <option key={c}>{c}</option>)}</select></Field>
+      </div>
+      <div className="card">
+        <h3>Daily goals</h3>
+        <div className="grid2">
+          <NumInput label="Steps" value={p.stepGoal} onChange={v => v && set({ stepGoal: v })} min={500} max={50000} />
+          <NumInput label="Water (ml)" value={p.waterGoalMl} onChange={v => v && set({ waterGoalMl: v })} min={250} max={10000} />
+          <NumInput label="Sleep (h)" value={p.sleepGoalH} onChange={v => v && set({ sleepGoalH: v })} min={4} max={12} />
+          <NumInput label="Workouts / week" value={p.trainingGoalPerWeek} onChange={v => v && set({ trainingGoalPerWeek: v })} min={1} max={14} />
+        </div>
+      </div>
+      <div className="card">
+        <h3>Progression</h3>
+        <NumInput label="Deload after this many sessions below the rep range" value={p.progression.stallSessions} onChange={v => v && set({ progression: { ...p.progression, stallSessions: v } })} min={1} max={10} />
+        <NumInput label="Deload size (%)" value={Math.round(p.progression.deloadPct * 100)} onChange={v => v != null && set({ progression: { ...p.progression, deloadPct: v / 100 } })} min={0} max={50} />
+        <label className="row"><input type="checkbox" checked={p.progression.useRir} onChange={e => set({ progression: { ...p.progression, useRir: e.target.checked } })} /><span className="small">Ask for reps in reserve after each set</span></label>
+        <p className="tiny faint">Per-exercise load increments can be set on custom exercises. Built-in: barbell 2.5 kg, dumbbell 2 kg, machine/cable 2.5 kg.</p>
+      </div>
+      <div className="card">
+        <h3>Diet</h3>
+        <div className="row wrap">{['Vegetarian', 'Vegan', 'Pescatarian', 'Halal', 'Kosher', 'Gluten-free', 'Dairy-free', 'Nut allergy'].map(d => <button key={d} className="chip" aria-pressed={p.dietary.includes(d)} onClick={() => set({ dietary: p.dietary.includes(d) ? p.dietary.filter(x => x !== d) : [...p.dietary, d] })}>{d}</button>)}</div>
+        {p.sex === 'female' && <label className="row"><input type="checkbox" checked={!!p.tracksCycle} onChange={e => set({ tracksCycle: e.target.checked })} /><span className="small">Note cycle day in check-ins</span></label>}
+      </div>
+      <button className="btn" onClick={() => toast('Settings save automatically')}>Done</button>
+    </div>
+  )
+}
+
+const CARD_LABEL: Record<string, string> = { summary: 'Daily summary', nutrition: 'Calories', macros: 'Macros', water: 'Water', weight: 'Weight', workout: 'Training', activity: 'Activity', wellness: 'Recovery' }
+function DashboardSettings() {
+  const { settings } = useApp()
+  const cards = settings.dashboardCards
+  const save = (c: typeof cards) => saveSettings({ dashboardCards: c })
+  return (
+    <div className="page">
+      <Back title="Customise Today" />
+      <div className="list">{cards.map((c, i) => (
+        <div key={c.id} className="li">
+          <input type="checkbox" aria-label={`Show ${CARD_LABEL[c.id]}`} checked={c.visible} onChange={() => save(cards.map(x => (x.id === c.id ? { ...x, visible: !x.visible } : x)))} />
+          <span className="main"><span className="title">{CARD_LABEL[c.id] ?? c.id}</span></span>
+          <button className="iconbtn" aria-label="Move up" disabled={i === 0} onClick={() => { const xs = [...cards]; [xs[i - 1], xs[i]] = [xs[i], xs[i - 1]]; save(xs) }}><ChevronUp size={18} /></button>
+          <button className="iconbtn" aria-label="Move down" disabled={i === cards.length - 1} onClick={() => { const xs = [...cards]; [xs[i + 1], xs[i]] = [xs[i], xs[i + 1]]; save(xs) }}><ChevronDown size={18} /></button>
+        </div>))}</div>
+    </div>
+  )
+}
+
+const NOTE_LABEL: Record<keyof NotificationPrefs['categories'], string> = { meals: 'Log meals', protein: 'Protein check', water: 'Water', weighin: 'Morning weigh-in', workout: 'Scheduled workout', rest: 'Rest timer finished', steps: 'Step goal', sleep: 'Wind-down / sleep', supplements: 'Supplements', weekly: 'Weekly report and check-in' }
+function Notifications() {
+  const { settings, toast } = useApp()
+  const n = settings.notifications
+  const [perm, setPerm] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported')
+  const save = (patch: Partial<NotificationPrefs>) => saveSettings({ notifications: { ...n, ...patch } })
+  return (
+    <div className="page">
+      <Back title="Notifications" />
+      <div className="card">
+        <label className="row between"><b>Allow reminders</b><input type="checkbox" checked={n.enabled} onChange={async e => {
+          if (e.target.checked && typeof Notification !== 'undefined' && Notification.permission === 'default') { const r = await Notification.requestPermission(); setPerm(r); if (r !== 'granted') { toast('Notifications were not allowed'); return } }
+          save({ enabled: e.target.checked })
+        }} /></label>
+        <p className="tiny muted">Permission: {perm}. In the web version reminders fire while the app is open or installed to your Home Screen (iOS 16.4+). The native build uses system notifications that arrive even when the app is closed.</p>
+        <div className="grid2"><Field label="Quiet from"><input className="input" type="time" value={n.quietStart} onChange={e => save({ quietStart: e.target.value })} /></Field><Field label="Quiet until"><input className="input" type="time" value={n.quietEnd} onChange={e => save({ quietEnd: e.target.value })} /></Field></div>
+        <NumInput label="Maximum reminders per day" value={n.maxPerDay} onChange={v => v && save({ maxPerDay: v })} min={1} max={20} />
+      </div>
+      <div className="list">{(Object.keys(n.categories) as (keyof NotificationPrefs['categories'])[]).map(k => (
+        <div key={k} className="li"><span className="main"><span className="title">{NOTE_LABEL[k]}</span></span>
+          {n.categories[k].time !== undefined && <input className="input" type="time" style={{ width: 110 }} aria-label={`${NOTE_LABEL[k]} time`} value={n.categories[k].time} onChange={e => save({ categories: { ...n.categories, [k]: { ...n.categories[k], time: e.target.value } } })} />}
+          <input type="checkbox" aria-label={NOTE_LABEL[k]} checked={n.categories[k].on} onChange={e => save({ categories: { ...n.categories, [k]: { ...n.categories[k], on: e.target.checked } } })} />
+        </div>))}</div>
+    </div>
+  )
+}
+
+function Integrations() {
+  const rows = [
+    { name: 'Apple Health / Apple Watch', status: 'Needs the iOS app build', body: 'HealthKit is only available to native iOS apps. The data model is ready: steps, active energy, workouts, sleep, resting heart rate and HRV import into the same tables you log manually, with source IDs that prevent double counting. Needs an Apple Developer account and the Capacitor build.' },
+    { name: 'Google Health Connect', status: 'Needs the Android app build', body: 'Same import path as Apple Health via the Health Connect API on Android 14+.' },
+    { name: 'Open Food Facts', status: 'Connected (no account needed)', body: 'Free, open database with strong UK supermarket coverage. Used for search and barcode lookups from your device.' },
+    { name: 'UK CoFID (McCance & Widdowson)', status: 'Import ready, data file needed', body: "The UK government's composition dataset for generic foods. It's published under the Open Government Licence; it will be bundled once the file is added to the project." },
+    { name: 'Anthropic (Claude)', status: 'Add your key in AI coach', body: 'Powers the coach chat and photo/text meal estimates. In production this runs through a server so no key lives on the phone.' },
+    { name: 'Cloud sync and backup', status: 'Not set up', body: 'Your data is stored on this device and survives restarts. The sync design targets Supabase (Postgres, UK/EU region) with row-level security; it needs an account to be created before it can be switched on. Until then, use Export regularly.' },
+  ]
+  return <div className="page"><Back title="Integrations" />{rows.map(r => <div key={r.name} className="card"><div className="cardhead"><b>{r.name}</b><span className={`tag ${r.status.startsWith('Connected') ? 'good' : ''}`}>{r.status}</span></div><p className="small muted">{r.body}</p></div>)}</div>
+}
+
+function AiSettings() {
+  const { settings, toast } = useApp()
+  const [key, setKey] = useState(settings.ai.apiKey ?? '')
+  return (
+    <div className="page">
+      <Back title="AI coach" />
+      <div className="card">
+        <p className="small">The coach answers questions using your logged data (read-only) and can estimate meals from photos or descriptions. It never changes your targets or logs on its own.</p>
+        <Field label="Anthropic API key" hint="Stored only on this device. Requests go directly from your device to Anthropic. Get a key at console.anthropic.com."><input className="input" type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} placeholder="sk-ant-…" /></Field>
+        <Field label="Model"><select className="input" value={settings.ai.model} onChange={e => saveSettings({ ai: { ...settings.ai, model: e.target.value } })}><option value={DEFAULT_MODEL}>Claude Opus 5.5 (best)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5 (faster, cheaper)</option><option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest)</option></select></Field>
+        <label className="row"><input type="checkbox" checked={settings.ai.allowDataAccess} onChange={e => saveSettings({ ai: { ...settings.ai, allowDataAccess: e.target.checked } })} /><span className="small">Let the coach read my logged data to answer questions</span></label>
+        <div className="grid2"><button className="btn primary" onClick={async () => { await saveSettings({ ai: { ...settings.ai, apiKey: key.trim() || undefined } }); toast(key.trim() ? 'Key saved on this device' : 'Key removed') }}>Save key</button>{settings.ai.apiKey && <button className="btn danger" onClick={async () => { setKey(''); await saveSettings({ ai: { ...settings.ai, apiKey: undefined } }); toast('Key removed') }}>Remove key</button>}</div>
+      </div>
+      <p className="tiny faint">Without a key, the coach still answers common questions (today's calories, protein left, weight trend, last time on an exercise) directly from your data.</p>
+    </div>
+  )
+}
+
+function DataPage() {
+  const { toast } = useApp()
+  const [text, setText] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const [typed, setTyped] = useState('')
+  const download = (name: string, body: string, type: string) => {
+    try {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove()
+    } catch { /* sandboxed */ }
+    setText(body)
+  }
+  return (
+    <div className="page">
+      <Back title="Your data" />
+      <div className="card">
+        <h3>Export</h3>
+        <p className="small muted">Everything you've logged, in an open format. Progress photos stay on the device and aren't included in the file.</p>
+        <div className="grid2">
+          <button className="btn" onClick={async () => download(`fitness-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportAll(), null, 1), 'application/json')}>Full export (JSON)</button>
+          <button className="btn" onClick={async () => download('food-diary.csv', diaryCsv(await db.entries.orderBy('date').toArray()), 'text/csv')}>Food diary (CSV)</button>
+          <button className="btn" onClick={async () => download('weights.csv', csvOf((await db.weights.orderBy('date').toArray()).map(w => ({ date: w.date, kg: w.kg, note: w.note ?? '' }))), 'text/csv')}>Weights (CSV)</button>
+          <button className="btn" onClick={async () => { const lib = new Map((await db.exercises.toArray()).map(e => [e.id, e.name])); download('workouts.csv', csvOf((await db.sessions.where('status').equals('completed').toArray()).flatMap(s => s.exercises.flatMap(e => e.sets.map((st, i) => ({ date: s.date, workout: s.name, exercise: lib.get(e.exerciseId) ?? e.exerciseId, set: i + 1, type: st.type, kg: st.kg, reps: st.reps, rir: st.rir ?? '' }))))), 'text/csv') }}>Workouts (CSV)</button>
+        </div>
+        {text && <><textarea className="input" readOnly value={text.slice(0, 200000)} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12, minHeight: 140 }} aria-label="Exported data" /><button className="btn sm" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast('Copy not allowed here'))}>Copy</button></>}
+      </div>
+      <div className="card">
+        <h3>Import</h3>
+        <p className="small muted">Restore a full JSON export from this app. Existing records with the same IDs are replaced.</p>
+        <label className="btn">Choose file<input type="file" accept="application/json" hidden onChange={async e => { const f = e.target.files?.[0]; if (!f) return; try { await importAll(JSON.parse(await f.text())); toast('Import complete') } catch (err) { toast((err as Error).message) } }} /></label>
+      </div>
+      <div className="card" style={{ borderColor: 'color-mix(in srgb, var(--bad) 40%, transparent)' }}>
+        <h3>Delete all data</h3>
+        <p className="small muted">Permanently removes your profile, logs, photos and settings from this device. This can't be undone; export first if you might want it back.</p>
+        <button className="btn danger" onClick={() => setConfirm(true)}><Trash2 size={16} /> Delete everything</button>
+      </div>
+      <p className="tiny faint">Your data is processed on your device. Under UK GDPR you can access (export), correct (edit) and erase (delete) it at any time. Nothing is sent anywhere except food searches to Open Food Facts and, if you add a key, AI requests to Anthropic.</p>
+      {confirm && <Sheet title="Delete all data?" onClose={() => setConfirm(false)}>
+        <p>Type <b>DELETE</b> to confirm.</p>
+        <input className="input" value={typed} onChange={e => setTyped(e.target.value)} aria-label="Type DELETE to confirm" />
+        <button className="btn danger block" disabled={typed !== 'DELETE'} onClick={async () => { localStorage.clear(); await deleteEverything(); location.reload() }}>Permanently delete</button>
+      </Sheet>}
+    </div>
+  )
+}
+
+function About() {
+  return (
+    <div className="page">
+      <Back title="How the maths works" />
+      {[
+        ['Trend weight', 'Each day\'s weigh-ins are averaged, then smoothed with an exponential moving average (10% weight on each new day, adjusted for gaps). Water, salt, carbs and digestion move the scale by a kilo or two day to day; the trend line shows the underlying direction.'],
+        ['Starting estimate', 'BMR uses the Mifflin–St Jeor equation (or Katch–McArdle if you enter a measured body-fat percentage). Maintenance starts as BMR × an activity factor from your steps and training. This is only a starting guess; formulas are commonly off by 10% or more for individuals.'],
+        ['Adaptive expenditure', 'Every day, the app looks at the last 28 days: your average logged intake and the slope of your weight. Energy balance says expenditure ≈ intake − (weight change × ~7,700 kcal/kg). That window value is blended slowly into your running estimate (max 50 kcal a day), weighted by how much data supports it. With fewer than 10 logged days or 5 weigh-ins, it stays on the formula. Days you mark as incompletely logged are left out, because missing food makes expenditure look lower than it is.'],
+        ['Weekly check-ins', 'Once a week the app compares your target with what your expenditure and goal rate imply. It suggests a change only with moderate or high confidence, at least 80% of days logged, and caps changes at 200 kcal a week. You decide whether to accept.'],
+        ['Macros', 'Protein is set from g/kg of body weight (capped at a BMI-27.5 reference weight for higher body weights), fat from your preferred share with a 0.6 g/kg floor, and carbohydrate fills the remaining energy at 4/4/9 kcal per gram.'],
+        ['Strength', 'Volume is load × reps over completed working sets (warm-ups excluded). Estimated 1RM uses Epley on sets of 12 reps or fewer. Progression uses double progression: reach the top of your rep range on every set, then add the smallest sensible increment. Repeatedly missing the bottom of the range triggers a small deload; low recovery holds the weight.'],
+        ['Limits', 'All of these are estimates. 7,700 kcal/kg assumes mostly fat tissue; early weight loss includes more water and glycogen. Logging accuracy matters more than any formula. Nothing here is medical advice.'],
+      ].map(([h, b]) => <Fragment key={h}><div className="card"><h3>{h}</h3><p className="small">{b}</p></div></Fragment>)}
+    </div>
+  )
+}

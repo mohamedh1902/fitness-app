@@ -1,0 +1,245 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Check, ChevronDown, ChevronUp, Link2, MoreHorizontal, Plus, Repeat, SkipForward, StickyNote, Timer, Trash2, Trophy, X } from 'lucide-react'
+import { useApp } from '../../app/ctx'
+import { db, uid } from '../../db/db'
+import { finishWorkout, saveSession, templateFromSession, deleteSession } from '../../db/repo'
+import { defaultIncrement, detectPrs, lastPerformance, sessionStats, suggestNext, type PrHit } from '../../core/workout'
+import { readiness } from '../../core/wellness'
+import { addDays } from '../../core/dates'
+import type { Exercise, LoggedSet, SessionExercise, SetType, WorkoutSession } from '../../core/types'
+import { fmtLoad, loadUnitLabel, toKgFromLoad } from '../../core/units'
+import { Confirm, Empty, Field, NumInput, Sheet, haptic } from '../../ui/kit'
+import { ExercisePicker } from './ExercisePicker'
+
+const TYPE_LABEL: Record<SetType, string> = { warmup: 'W', working: '', drop: 'D', failure: 'F' }
+const TYPE_ORDER: SetType[] = ['working', 'warmup', 'drop', 'failure']
+
+/** Live logging, and editing of completed workouts (route /workout/session/:id/edit). */
+export default function LiveWorkout() {
+  const { id } = useParams()
+  const nav = useNavigate()
+  // Once a session is open, stay on it: finishing turns it from active to completed, and the
+  // summary must still show.
+  const [locked, setLocked] = useState<string | undefined>(id)
+  const row = useLiveQuery(async () => (locked ? await db.sessions.get(locked) : await db.sessions.where('status').equals('active').first()) ?? null, [locked])
+  useEffect(() => { if (row && !locked) setLocked(row.id) }, [row, locked])
+  if (row === undefined) return null
+  if (!row) return <div className="page"><Empty title="No workout in progress" body="Start one from the Train tab." action={<button className="btn primary" onClick={() => nav('/workout')}>Go to Train</button>} /></div>
+  return <Session key={row.id} initial={row} />
+}
+
+function Session({ initial }: { initial: WorkoutSession }) {
+  const nav = useNavigate()
+  const { profile, startRest, stopRest, toast, today } = useApp()
+  const [s, setS] = useState(initial)
+  const editing = initial.status === 'completed'
+  const lib = useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), [], new Map<string, Exercise>())
+  const history = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
+  const checkins = useLiveQuery(() => db.wellness.where('date').between(addDays(today, -15), today, true, true).toArray(), [today], [])
+  const lowReadiness = (readiness(today, checkins).score ?? 100) < 45
+  const [picker, setPicker] = useState<null | { swap?: number }>(null)
+  const [menu, setMenu] = useState<number | null>(null)
+  const [finishing, setFinishing] = useState(false)
+  const [summary, setSummary] = useState<{ session: WorkoutSession; prs: PrHit[] } | null>(null)
+  const [discard, setDiscard] = useState(false)
+  const [, tick] = useState(0)
+  const unit = profile.units.weight === 'kg' ? 'kg' : 'lb'
+  const wu = profile.units.weight
+
+  // persist every change (debounced) so closing the app never loses a set
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) { first.current = false; return }
+    const t = setTimeout(() => saveSession(s), 250)
+    return () => clearTimeout(t)
+  }, [s])
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
+
+  const update = (fn: (x: WorkoutSession) => WorkoutSession) => setS(x => fn(structuredClone(x)))
+  const setSet = (ei: number, si: number, p: Partial<LoggedSet>) => update(x => { Object.assign(x.exercises[ei].sets[si], p); return x })
+
+  const suggestions = useMemo(() => s.exercises.map(e => {
+    const ex = lib.get(e.exerciseId)
+    if (!ex) return []
+    const plan = e.sets.map(st => ({ type: st.type, repMin: st.target?.repMin ?? 8, repMax: st.target?.repMax ?? 12, targetKg: st.target?.kg }))
+    return suggestNext(e.exerciseId, plan, history, { incrementKg: defaultIncrement(ex), deloadPct: profile.progression.deloadPct, stallSessions: profile.progression.stallSessions }, { lowReadiness, beforeTs: s.startedAt })
+  }), [s.exercises, lib, history, profile.progression, lowReadiness, s.startedAt])
+
+  const complete = (ei: number, si: number) => {
+    const e = s.exercises[ei]
+    const st = e.sets[si]
+    if (st.done) { setSet(ei, si, { done: false, completedAt: undefined }); return }
+    const sug = suggestions[ei]?.[si]
+    const prev = lastPerformance(e.exerciseId, history, s.startedAt)?.sets[si]
+    const kg = st.kg || sug?.kg || prev?.kg || 0
+    const reps = st.reps || sug?.reps || prev?.reps || 0
+    if (!reps) { toast('Enter reps first'); return }
+    setSet(ei, si, { done: true, kg, reps, completedAt: Date.now() })
+    haptic('medium')
+    // rest: within a superset, rest only after the last exercise of the group
+    const nextInGroup = e.group && s.exercises[ei + 1]?.group === e.group
+    if (!nextInGroup && e.restSec > 0) startRest(e.restSec, lib.get(e.exerciseId)?.name ?? '')
+  }
+
+  const addExercises = (ids: string[], swap?: number) => {
+    update(x => {
+      const mk = (exId: string): SessionExercise => {
+        const ex = lib.get(exId)
+        const prev = lastPerformance(exId, history, x.startedAt)
+        const n = Math.max(prev?.sets.filter(p => p.type !== 'warmup').length ?? 3, 1)
+        return { key: uid(), exerciseId: exId, restSec: ex?.defaultRestSec ?? 120, sets: Array.from({ length: n }, () => ({ id: uid(), type: 'working' as SetType, kg: 0, reps: 0, done: false, target: { repMin: 8, repMax: 12 } })) }
+      }
+      if (swap != null) {
+        const old = x.exercises[swap]
+        x.exercises[swap] = { ...mk(ids[0]), sets: old.sets.map(st => ({ ...st, kg: 0, reps: 0, done: false, id: uid() })), restSec: old.restSec, group: old.group, notes: old.notes }
+      } else x.exercises.push(...ids.map(mk))
+      return x
+    })
+    setPicker(null)
+  }
+
+  const finish = async () => {
+    const done = await finishWorkout({ ...s, endedAt: editing ? s.endedAt : Date.now() })
+    if (!editing) stopRest()
+    if (!done.exercises.length) { await deleteSession(done.id); toast('Empty workout discarded'); nav('/workout'); return }
+    const all = await db.sessions.where('status').equals('completed').toArray()
+    setSummary({ session: done, prs: detectPrs(done, all) })
+    haptic('success')
+  }
+
+  const elapsed = Math.floor(((editing ? s.endedAt ?? Date.now() : Date.now()) - s.startedAt) / 1000)
+  const st = sessionStats(s, lib)
+  const incomplete = s.exercises.reduce((a, e) => a + e.sets.filter(x => !x.done).length, 0)
+
+  if (summary) return <Summary {...summary} lib={lib} isNewFromScratch={!s.templateId} onDone={() => nav('/workout')} />
+
+  return (
+    <div className="page" style={{ paddingBottom: 140 }}>
+      <header className="pagehead" style={{ position: 'sticky', top: 0, background: 'var(--bg)', zIndex: 5 }}>
+        <div className="grow">
+          <input className="input" aria-label="Workout name" value={s.name} onChange={e => update(x => ({ ...x, name: e.target.value }))} style={{ fontWeight: 700, fontSize: 18, border: 0, background: 'transparent', padding: 0, minHeight: 32 }} />
+          <span className="small muted num">{editing ? `Editing ${s.date}` : `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`} · {Math.round(st.volume).toLocaleString('en-GB')} kg volume · {st.sets} sets</span>
+        </div>
+        <button className="btn primary" onClick={() => (incomplete && !editing ? setFinishing(true) : finish())}>{editing ? 'Save' : 'Finish'}</button>
+      </header>
+      {lowReadiness && !editing && <p className="note warn">Your check-in suggests low recovery today, so suggestions hold weights steady rather than progress.</p>}
+
+      {s.exercises.length === 0 && <Empty title="Empty workout" body="Add your first exercise." />}
+
+      {s.exercises.map((e, ei) => {
+        const ex = lib.get(e.exerciseId)
+        const prev = lastPerformance(e.exerciseId, history, s.startedAt)
+        const sug = suggestions[ei]
+        const firstWork = sug?.find(x => x.reason !== 'Warm-up')
+        const grouped = e.group && (s.exercises[ei - 1]?.group === e.group || s.exercises[ei + 1]?.group === e.group)
+        return (
+          <section key={e.key} className="card" aria-label={ex?.name} style={{ opacity: e.skipped ? 0.5 : 1, borderLeft: grouped ? '4px solid var(--accent)' : undefined }}>
+            <div className="cardhead">
+              <button style={{ background: 'none', border: 0, padding: 0, textAlign: 'left' }} onClick={() => nav(`/workout/exercise/${e.exerciseId}`)}><h3 style={{ color: 'var(--accent)' }}>{ex?.name ?? 'Unknown exercise'}</h3></button>
+              <div className="row" style={{ gap: 0 }}>
+                {grouped && <span className="tag accent">Superset {e.group}</span>}
+                <button className="iconbtn" aria-label={`${ex?.name} options`} onClick={() => setMenu(ei)}><MoreHorizontal size={20} /></button>
+              </div>
+            </div>
+            {e.notes && <p className="small muted">Note: {e.notes}</p>}
+            {!editing && firstWork && firstWork.action !== 'new' && <p className="small" style={{ color: 'var(--ink2)' }}>Suggested: <b>{fmtLoad(firstWork.kg, wu)} {loadUnitLabel(wu)} × {firstWork.reps}</b> · {firstWork.reason}</p>}
+            {!editing && firstWork?.action === 'new' && <p className="small muted">{firstWork.reason}</p>}
+            <div className="settable" role="table" aria-label={`${ex?.name} sets`}>
+              <div className="setrow head" role="row"><span role="columnheader" className="center">Set</span><span role="columnheader" className="center">Previous</span><span role="columnheader" className="center">{unit}{ex?.bodyweight ? ' (+)' : ''}</span><span role="columnheader" className="center">Reps</span><span role="columnheader" className="center"><Check size={14} /></span></div>
+              {e.sets.map((set, si) => {
+                const p = prev?.sets[si]
+                const sg = sug?.[si]
+                const n = e.sets.slice(0, si + 1).filter(x => x.type !== 'warmup').length
+                return (
+                  <div key={set.id} className={`setrow${set.done ? ' done' : ''}`} role="row">
+                    <button className={`setno ${set.type}`} aria-label={`Set ${si + 1}, ${set.type}. Tap to change type`} onClick={() => setSet(ei, si, { type: TYPE_ORDER[(TYPE_ORDER.indexOf(set.type) + 1) % TYPE_ORDER.length] })}>{TYPE_LABEL[set.type] || n}</button>
+                    <button className="prev" style={{ background: 'none', border: 0, minHeight: 40 }} aria-label={p ? `Previous ${p.kg} by ${p.reps}, tap to copy` : 'No previous'} onClick={() => p && setSet(ei, si, { kg: p.kg, reps: p.reps })}>{p ? `${fmtLoad(p.kg, wu)}×${p.reps}` : '—'}</button>
+                    <input inputMode="decimal" aria-label={`Set ${si + 1} weight`} placeholder={sg ? fmtLoad(sg.kg, wu) : p ? fmtLoad(p.kg, wu) : '0'} value={set.kg ? fmtLoad(set.kg, wu) : ''} onChange={ev => { const v = parseFloat(ev.target.value.replace(',', '.')); setSet(ei, si, { kg: Number.isFinite(v) ? toKgFromLoad(v, wu) : 0 }) }} />
+                    <input inputMode="numeric" aria-label={`Set ${si + 1} reps`} placeholder={sg ? String(sg.reps) : p ? String(p.reps) : '0'} value={set.reps || ''} onChange={ev => setSet(ei, si, { reps: Math.max(0, parseInt(ev.target.value) || 0) })} />
+                    <button className="check" aria-pressed={set.done} aria-label={set.done ? `Undo set ${si + 1}` : `Complete set ${si + 1}`} onClick={() => complete(ei, si)}><Check size={20} /></button>
+                    {set.done && profile.progression.useRir && set.type !== 'warmup' && (
+                      <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'flex-end', paddingRight: 4 }}>
+                        <span className="tiny muted">Reps in reserve</span>
+                        {[0, 1, 2, 3, 4].map(r => <button key={r} className="chip" style={{ minHeight: 28, padding: '0 9px', fontSize: 12 }} aria-pressed={set.rir === r} onClick={() => setSet(ei, si, { rir: set.rir === r ? undefined : r, rpe: set.rir === r ? undefined : 10 - r })}>{r === 4 ? '4+' : r}</button>)}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+            <div className="row">
+              <button className="btn sm grow" onClick={() => update(x => { const ls = x.exercises[ei].sets[x.exercises[ei].sets.length - 1]; x.exercises[ei].sets.push({ id: uid(), type: 'working', kg: ls?.kg ?? 0, reps: 0, done: false, target: ls?.target }); return x })}><Plus size={16} /> Add set</button>
+              {e.sets.length > 0 && <button className="btn sm" aria-label="Remove last set" onClick={() => { const removed = e.sets[e.sets.length - 1]; update(x => { x.exercises[ei].sets.pop(); return x }); if (removed.done) toast('Set removed') }}><Trash2 size={16} /></button>}
+              <span className="tag"><Timer size={12} /> {e.restSec}s</span>
+            </div>
+          </section>
+        )
+      })}
+
+      <button className="btn block" onClick={() => setPicker({})}><Plus size={18} /> Add exercises</button>
+      <Field label="Workout notes"><textarea className="input" value={s.notes ?? ''} onChange={e => update(x => ({ ...x, notes: e.target.value }))} placeholder="How did it feel?" /></Field>
+      {!editing && <button className="btn danger block" onClick={() => setDiscard(true)}><X size={16} /> Discard workout</button>}
+
+      {picker && <ExercisePicker multi={picker.swap == null} title={picker.swap != null ? 'Swap exercise' : 'Add exercises'} onClose={() => setPicker(null)} onPick={ids => addExercises(ids, picker.swap)} />}
+      {menu != null && <ExerciseMenu e={s.exercises[menu]} ex={lib.get(s.exercises[menu].exerciseId)} lib={lib} isLast={menu === s.exercises.length - 1} isFirst={menu === 0}
+        onClose={() => setMenu(null)}
+        onSwap={() => { setPicker({ swap: menu }); setMenu(null) }}
+        onAlt={altId => { addExercises([altId], menu); setMenu(null) }}
+        onChange={p => update(x => { Object.assign(x.exercises[menu], p); return x })}
+        onMove={d => { update(x => { const [it] = x.exercises.splice(menu, 1); x.exercises.splice(menu + d, 0, it); return x }); setMenu(null) }}
+        onSuperset={() => { update(x => { const g = x.exercises[menu].group ?? String.fromCharCode(65 + new Set(x.exercises.map(z => z.group).filter(Boolean)).size); x.exercises[menu].group = g; if (x.exercises[menu + 1]) x.exercises[menu + 1].group = g; return x }); setMenu(null) }}
+        onUngroup={() => { update(x => { x.exercises[menu].group = undefined; return x }); setMenu(null) }}
+        onRemove={() => { update(x => { x.exercises.splice(menu, 1); return x }); setMenu(null); toast('Exercise removed') }} />}
+      {finishing && <Confirm title="Finish workout?" body={`${incomplete} set${incomplete === 1 ? ' is' : 's are'} not ticked and won't be saved.`} confirm="Finish" danger={false} onConfirm={finish} onClose={() => setFinishing(false)} />}
+      {discard && <Confirm title="Discard this workout?" body="All sets logged in this session will be deleted." confirm="Discard" onConfirm={async () => { await db.sessions.delete(s.id); nav('/workout') }} onClose={() => setDiscard(false)} />}
+    </div>
+  )
+}
+
+function ExerciseMenu({ e, ex, lib, isFirst, isLast, onClose, onSwap, onAlt, onChange, onMove, onSuperset, onUngroup, onRemove }: {
+  e: SessionExercise; ex?: Exercise; lib: Map<string, Exercise>; isFirst: boolean; isLast: boolean; onClose: () => void; onSwap: () => void; onAlt: (id: string) => void
+  onChange: (p: Partial<SessionExercise>) => void; onMove: (d: 1 | -1) => void; onSuperset: () => void; onUngroup: () => void; onRemove: () => void
+}) {
+  const [notes, setNotes] = useState(e.notes ?? '')
+  return (
+    <Sheet title={ex?.name ?? 'Exercise'} onClose={onClose}>
+      <NumInput label="Rest timer for this exercise" value={e.restSec} onChange={v => onChange({ restSec: v ?? 0 })} suffix="sec" min={0} max={900} />
+      <div className="row">{[60, 90, 120, 180, 240].map(t => <button key={t} className="chip" aria-pressed={e.restSec === t} onClick={() => onChange({ restSec: t })}>{t < 120 ? `${t}s` : `${t / 60}m`}</button>)}</div>
+      <Field label="Notes"><input className="input" value={notes} onChange={x => setNotes(x.target.value)} onBlur={() => onChange({ notes: notes || undefined })} placeholder="Seat 4, grip width…" /></Field>
+      {ex?.alternatives?.length ? <><div className="section-title">Quick swaps</div><div className="row wrap">{ex.alternatives.map(a => lib.get(a) && <button key={a} className="chip" onClick={() => onAlt(a)}>{lib.get(a)!.name}</button>)}</div></> : null}
+      <div className="list">
+        <button className="li" onClick={onSwap}><Repeat size={18} /><span className="main"><span className="title">Swap for another exercise</span></span></button>
+        <button className="li" onClick={() => { onChange({ skipped: !e.skipped }); onClose() }}><SkipForward size={18} /><span className="main"><span className="title">{e.skipped ? 'Un-skip' : 'Skip'} exercise</span></span></button>
+        {!isLast && !e.group && <button className="li" onClick={onSuperset}><Link2 size={18} /><span className="main"><span className="title">Superset with next exercise</span><span className="meta">Rest starts after the last exercise in the group</span></span></button>}
+        {e.group && <button className="li" onClick={onUngroup}><Link2 size={18} /><span className="main"><span className="title">Remove from superset</span></span></button>}
+        {!isFirst && <button className="li" onClick={() => onMove(-1)}><ChevronUp size={18} /><span className="main"><span className="title">Move up</span></span></button>}
+        {!isLast && <button className="li" onClick={() => onMove(1)}><ChevronDown size={18} /><span className="main"><span className="title">Move down</span></span></button>}
+        <button className="li" onClick={onRemove}><Trash2 size={18} color="var(--bad)" /><span className="main"><span className="title" style={{ color: 'var(--bad)' }}>Remove exercise</span></span></button>
+      </div>
+      <p className="tiny faint"><StickyNote size={12} /> Tap a set number to switch between working, warm-up (W), drop (D) and failure (F) sets.</p>
+    </Sheet>
+  )
+}
+
+function Summary({ session, prs, lib, isNewFromScratch, onDone }: { session: WorkoutSession; prs: PrHit[]; lib: Map<string, Exercise>; isNewFromScratch: boolean; onDone: () => void }) {
+  const { toast } = useApp()
+  const [name, setName] = useState(session.name)
+  const [saved, setSaved] = useState(false)
+  const st = sessionStats(session, lib)
+  return (
+    <div className="page">
+      <h1>Workout saved</h1>
+      <div className="grid3 card center">
+        <div><div className="mid num">{st.durationMin ?? '—'}</div><div className="tiny muted">minutes</div></div>
+        <div><div className="mid num">{Math.round(st.volume).toLocaleString('en-GB')}</div><div className="tiny muted">kg volume</div></div>
+        <div><div className="mid num">{st.sets}</div><div className="tiny muted">working sets</div></div>
+      </div>
+      {prs.length > 0 ? <div className="card"><h3><Trophy size={18} color="var(--carbs)" /> Personal records</h3>{prs.map((p, i) => <div key={i} className="small"><b>{lib.get(p.exerciseId)?.name}</b> · {p.label}</div>)}</div>
+        : <p className="muted small">No new records this time. Consistency is what drives them.</p>}
+      {isNewFromScratch && !saved && <div className="card"><Field label="Save as a routine"><input className="input" value={name} onChange={e => setName(e.target.value)} /></Field><button className="btn" onClick={async () => { await templateFromSession(session, name); setSaved(true); toast('Routine saved') }}>Save routine</button></div>}
+      <button className="btn primary block" onClick={onDone}>Done</button>
+    </div>
+  )
+}

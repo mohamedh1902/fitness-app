@@ -1,0 +1,169 @@
+import { useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
+import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Dumbbell, Home as HomeIcon, LineChart, Plus, Sparkles, User, Utensils, Timer, Pause, Play, X } from 'lucide-react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { AppProvider, useApp } from './app/ctx'
+import { ensureSeeded } from './db/repo'
+import { db } from './db/db'
+import { Onboarding } from './features/Onboarding'
+import { Home } from './features/Home'
+import { Bar, Loading, PageSkeleton, haptic } from './ui/kit'
+import { RouteTransition, usePreload } from './app/nav'
+import { themeVars, type TabId } from './core/prefs'
+import { setHapticLevel } from './services/haptics'
+
+const loadFood = () => import('./features/food/Food')
+const loadWorkout = () => import('./features/workout/Workout')
+const loadLive = () => import('./features/workout/LiveWorkout')
+const loadProgress = () => import('./features/progress/Progress')
+const loadProfile = () => import('./features/profile/Profile')
+const loadAssistant = () => import('./features/assistant/Assistant')
+const loadQuick = () => import('./features/QuickActions')
+const Food = lazy(loadFood)
+const Workout = lazy(loadWorkout)
+const LiveWorkout = lazy(loadLive)
+const Progress = lazy(loadProgress)
+const Profile = lazy(loadProfile)
+const Assistant = lazy(loadAssistant)
+const QuickActions = lazy(loadQuick)
+const PRELOAD = [loadFood, loadWorkout, loadLive, loadProgress, loadProfile, loadAssistant, loadQuick]
+
+/** Applies appearance preferences to the document: colours, scheme, text size, density, motion, haptics. */
+function Appearance() {
+  const { prefs } = useApp()
+  const a = prefs.appearance
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    const on = () => setSystemDark(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  useEffect(() => {
+    const r = document.documentElement
+    const scheme = a.theme === 'system' ? (systemDark ? 'dark' : 'light') : a.theme
+    r.setAttribute('data-theme', scheme)
+    for (const [k, v] of Object.entries(themeVars(a, scheme))) r.style.setProperty(k, v)
+    r.style.setProperty('--fs', String(a.fontScale))
+    r.dataset.density = a.density
+    r.dataset.cards = a.cardStyle
+    r.dataset.motion = a.motion
+    setHapticLevel(a.haptics)
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(r).getPropertyValue('--bg').trim() || '#111827')
+  }, [a, systemDark])
+  return null
+}
+
+const TAB_META: Record<TabId, { to: string; label: string; icon: ReactNode; end?: boolean }> = {
+  home: { to: '/', label: 'Today', icon: <HomeIcon size={22} />, end: true },
+  food: { to: '/food', label: 'Food', icon: <Utensils size={22} /> },
+  workout: { to: '/workout', label: 'Train', icon: <Dumbbell size={22} /> },
+  progress: { to: '/progress', label: 'Progress', icon: <LineChart size={22} /> },
+  profile: { to: '/profile', label: 'You', icon: <User size={22} /> },
+}
+
+function RestBar() {
+  const { rest, adjustRest, pauseRest, stopRest } = useApp()
+  const [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 250); return () => clearInterval(t) }, [])
+  if (!rest) return null
+  const left = Math.max(0, Math.ceil((rest.paused ?? rest.endsAt - Date.now()) / 1000))
+  const mm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+  return (
+    <div className="restbar" role="timer" aria-live="off" aria-label={`Rest timer ${mm} remaining`}>
+      <div className="row between">
+        <span className="row" style={{ gap: 6, fontWeight: 650 }}><Timer size={18} /> <span className="num" style={{ fontSize: 22 }}>{left === 0 ? 'Go!' : mm}</span><span className="small" style={{ opacity: .7, marginLeft: 4, maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rest.label}</span></span>
+        <div className="row" style={{ gap: 6 }}>
+          <button onClick={() => adjustRest(-15)} aria-label="Remove 15 seconds">−15</button>
+          <button onClick={() => adjustRest(15)} aria-label="Add 15 seconds">+15</button>
+          <button onClick={pauseRest} aria-label={rest.paused ? 'Resume rest timer' : 'Pause rest timer'}>{rest.paused ? <Play size={16} /> : <Pause size={16} />}</button>
+          <button onClick={stopRest} aria-label="Skip rest"><X size={16} /></button>
+        </div>
+      </div>
+      <Bar value={left} max={rest.total} color="var(--bg)" label="Rest remaining" />
+    </div>
+  )
+}
+
+function LiveBanner() {
+  const active = useLiveQuery(() => db.sessions.where('status').equals('active').first())
+  const loc = useLocation()
+  const nav = useNavigate()
+  const { rest } = useApp()
+  const [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t) }, [])
+  if (!active || loc.pathname.startsWith('/live') || rest) return null
+  const min = Math.floor((Date.now() - active.startedAt) / 60000)
+  return <button className="livebanner" onClick={() => nav('/live')}><Dumbbell size={18} /> <span className="grow" style={{ textAlign: 'left' }}>{active.name} in progress</span><span className="num">{min} min</span></button>
+}
+
+function Shell() {
+  const { profile, prefs } = useApp()
+  const [chat, setChat] = useState(false)
+  const [quick, setQuick] = useState(false)
+  const loc = useLocation()
+  const nav = useNavigate()
+  usePreload(PRELOAD)
+  // open on the preferred start page (once per launch)
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || !profile.onboarded) return
+    started.current = true
+    const sp = prefs.navigation.startPage
+    if (loc.pathname === '/' && sp !== 'home') nav(TAB_META[sp].to, { replace: true })
+  }, [profile.onboarded, prefs.navigation.startPage, loc.pathname, nav])
+  if (!profile.onboarded) return <Onboarding />
+  const tabs = prefs.navigation.tabOrder.filter(t => !prefs.navigation.hiddenTabs.includes(t))
+  const mid = Math.ceil(tabs.length / 2)
+  return (
+    <div className="app">
+      <Suspense fallback={<PageSkeleton />}>
+        <RouteTransition>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/food/*" element={<Food />} />
+          <Route path="/workout/*" element={<Workout />} />
+          <Route path="/live" element={<LiveWorkout />} />
+          <Route path="/progress/*" element={<Progress />} />
+          <Route path="/profile/*" element={<Profile />} />
+        </Routes>
+        </RouteTransition>
+      </Suspense>
+      <Suspense fallback={null}>
+        {chat && <Assistant onClose={() => setChat(false)} />}
+        {quick && <QuickActions onClose={() => setQuick(false)} />}
+      </Suspense>
+      <LiveBanner />
+      <RestBar />
+      {!loc.pathname.startsWith('/live') && <button className="fab" aria-label="Open coach assistant" onClick={() => { haptic('light'); setChat(true) }}><Sparkles size={24} /></button>}
+      <div className="tabbar">
+        <nav aria-label="Main" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
+          {tabs.map((t, i) => {
+            const m = TAB_META[t]
+            const link = <NavLink key={t} to={m.to} end={m.end} onClick={() => { if (!(m.end ? loc.pathname === m.to : loc.pathname.startsWith(m.to))) haptic('selection') }}>{m.icon}{m.label}</NavLink>
+            return i === mid - 1 ? [link, <button key="plus" className="tabplus" aria-label="Quick add" onClick={() => { haptic('light'); setQuick(true) }}><Plus size={26} /></button>] : link
+          })}
+        </nav>
+      </div>
+    </div>
+  )
+}
+
+export default function App() {
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    ensureSeeded().then(() => setReady(true)).catch(e => setError(String(e?.message ?? e)))
+    navigator.storage?.persist?.().catch(() => {})
+  }, [])
+  if (error) return <div className="page"><h2>Storage unavailable</h2><p className="muted">This browser blocked on-device storage ({error}). Private browsing modes often do this. Open the app in a normal window to keep your data.</p></div>
+  if (!ready) return <Loading label="Opening" />
+  return (
+    <HashRouter>
+      <AppProvider>
+        <Appearance />
+        <Shell />
+      </AppProvider>
+    </HashRouter>
+  )
+}
