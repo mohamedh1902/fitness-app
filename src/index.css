@@ -321,3 +321,7 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .li.tight { min-height: 40px; padding-top: 7px; padding-bottom: 7px; }
 .dcell[data-size=half] .card { padding: 14px; }
 .dcell[data-size=half] .cardhead { gap: 6px; flex-wrap: wrap; }
+.settable.noprev .setrow { grid-template-columns: 34px minmax(0,1fr) minmax(0,1fr) 44px; }
+.live-compact .setrow input, .live-compact .setrow .prev { min-height: 34px !important; }
+.live-compact .check { width: 36px; height: 36px; }
+.live-compact .card { gap: 8px; }

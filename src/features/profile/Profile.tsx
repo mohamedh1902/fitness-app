@@ -295,7 +295,7 @@ function SettingsPage() {
         <h3>Progression</h3>
         <NumInput label="Deload after this many sessions below the rep range" value={p.progression.stallSessions} onChange={v => v && set({ progression: { ...p.progression, stallSessions: v } })} min={1} max={10} />
         <NumInput label="Deload size (%)" value={Math.round(p.progression.deloadPct * 100)} onChange={v => v != null && set({ progression: { ...p.progression, deloadPct: v / 100 } })} min={0} max={50} />
-        <label className="row"><input type="checkbox" checked={p.progression.useRir} onChange={e => set({ progression: { ...p.progression, useRir: e.target.checked } })} /><span className="small">Ask for reps in reserve after each set</span></label>
+        <p className="small muted">Effort ratings (RIR or RPE), rest timer and set display are in You → Personalise → Workouts.</p>
         <p className="tiny faint">Per-exercise load increments can be set on custom exercises. Built-in: barbell 2.5 kg, dumbbell 2 kg, machine/cable 2.5 kg.</p>
       </div>
       <div className="card">

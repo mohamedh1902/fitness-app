@@ -104,5 +104,5 @@ function LogRecipe({ foodId, onClose }: { foodId: string; onClose: () => void })
   const { toast } = useApp()
   const food = useLiveQuery(() => db.foods.get(foodId), [foodId])
   if (!food) return null
-  return <FoodDetailSheet food={food} mode="add" onClose={onClose} onSubmit={async res => { await logFood(res.food, res.serving, res.count, res.meal, res.date); toast(`Logged ${food.name}`, { undo: true }); onClose() }} />
+  return <FoodDetailSheet food={food} mode="add" onClose={onClose} onSubmit={async res => { await logFood(res.food, res.serving, res.count, res.meal, res.date); haptic('success'); toast(`Logged ${food.name}`, { undo: true }); onClose() }} />
 }

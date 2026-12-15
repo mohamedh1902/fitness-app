@@ -53,8 +53,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // before prefs existed, the theme lived on the profile
     const saved = settingsRow?.prefs as { appearance?: { theme?: string } } | undefined
     if (!saved?.appearance?.theme && p.theme) m.appearance.theme = p.theme
+    // before prefs existed, reps-in-reserve prompts were a profile switch
+    const w = settingsRow?.prefs as { workout?: { effort?: string } } | undefined
+    if (!w?.workout?.effort && p.progression && !p.progression.useRir) m.workout.effort = 'none'
     return m
-  }, [settingsRow, p.theme])
+  }, [settingsRow, p.theme, p.progression])
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
   const setPrefs = useCallback(async (fn: (x: Prefs) => Prefs) => {
     const cur = (await db.settings.get('settings')) ?? defaultSettings()
     const base = mergePrefs(cur.prefs)
@@ -94,7 +99,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const t = setInterval(() => {
       if (Date.now() >= rest.endsAt && fired.current !== rest.endsAt) {
         fired.current = rest.endsAt
-        haptic('success'); beep()
+        if (prefsRef.current.workout.timerHaptic) haptic('success')
+        if (prefsRef.current.workout.timerSound) beep()
         if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
           try { new Notification('Rest over', { body: `Time for your next set of ${rest.label}`, tag: 'rest' }) } catch { /* ignore */ }
         }

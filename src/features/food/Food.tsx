@@ -191,7 +191,7 @@ function MealMenu({ date, slot, entries, onClose }: { date: string; slot: MealSl
       {mode === 'save' && <>
         <Field label="Meal name"><input className="input" value={name} onChange={e => setName(e.target.value)} autoFocus /></Field>
         <p className="small muted">{entries.map(e => e.name).join(', ')}</p>
-        <button className="btn primary block" onClick={async () => { await saveMeal(name, entries); toast('Meal saved'); onClose() }}>Save meal</button>
+        <button className="btn primary block" onClick={async () => { await saveMeal(name, entries); haptic('success'); toast('Meal saved'); onClose() }}>Save meal</button>
       </>}
       {mode === 'copyto' && <>
         <div className="grid2">

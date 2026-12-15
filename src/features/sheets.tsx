@@ -123,7 +123,10 @@ export function useWater({ date }: { date: string }) {
   const total = useLiveQuery(async () => (await db.water.where('date').equals(date).toArray()).reduce((a, w) => a + w.ml, 0), [date], 0)
   const add = async (ml: number) => {
     if (ml < 0 && total + ml < 0) return
-    await db.water.add({ id: uid(), date, ml, at: Date.now() }); haptic()
+    await db.water.add({ id: uid(), date, ml, at: Date.now() })
+    const goal = profile.waterGoalMl
+    if (ml > 0 && total < goal && total + ml >= goal) { haptic('success'); toast(`Water goal reached: ${+(goal / 1000).toFixed(2)} L`, { undo: false }); return }
+    haptic(ml > 0 ? 'light' : 'selection')
     if (ml > 0) toast(`+${ml} ml water`, { undo: false })
   }
   return { total, goal: profile.waterGoalMl, add }
