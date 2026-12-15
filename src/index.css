@@ -268,3 +268,11 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .qa:active { transform: scale(.97); }
 .qa .title { font-weight: 650; }
 .qa:not(.pinned) { opacity: .85; }
+.scanwrap { position: relative; border-radius: 16px; overflow: hidden; background: #000; }
+.scanwrap video.scan { display: block; border-radius: 0; }
+.scanframe { position: absolute; inset: 22% 10%; border: 2px solid rgba(255,255,255,.85); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); transition: border-color .15s; }
+.scanframe i { position: absolute; left: 6%; right: 6%; height: 2px; top: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); animation: scanline 1.8s ease-in-out infinite alternate; }
+@keyframes scanline { from { top: 12%; } to { top: 88%; } }
+.scanwrap.found .scanframe { border-color: var(--good); }
+.scanwrap.found .scanframe i { background: var(--good); animation: none; }
+.scanmsg { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: calc(14px * var(--fs, 1)); gap: 6px; grid-auto-flow: column; }

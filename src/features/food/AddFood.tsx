@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Barcode, Camera, ChefHat, Heart, History, Loader2, PenLine, Plus, Search, Sparkles, Zap, BookOpen } from 'lucide-react'
+import { Barcode, ChefHat, Heart, History, Loader2, PenLine, Plus, Search, Sparkles, Zap, BookOpen } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { logFood, logItems, quickAdd, recentFoods, upsertFood } from '../../db/repo'
@@ -10,6 +10,7 @@ import type { FoodItem, MealSlot, Nutrients, Serving } from '../../core/types'
 import { MEAL_SLOTS } from '../../core/types'
 import { Chips, Empty, Field, NumInput, Seg, Sheet, haptic } from '../../ui/kit'
 import { FoodDetailSheet, MEAL_LABEL, SOURCE_LABEL, type DetailResult } from './FoodDetail'
+import { ScanSheet } from './Scanner'
 import { AiFoodSheet } from './AiFood'
 
 type Tab = 'search' | 'recent' | 'favourites' | 'mine' | 'meals' | 'recipes'
@@ -57,26 +58,28 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
   const meals = useLiveQuery(() => db.meals.toArray(), [], [])
   const recipes = useLiveQuery(() => db.foods.where('source').equals('recipe').toArray(), [], [])
 
-  // remote search, debounced, cancellable
-  useEffect(() => {
-    const t = q.trim()
-    setError('')
-    if (t.length < 3 || tab !== 'search') { setRemote([]); setLoading(false); return }
-    const ctl = new AbortController()
-    setLoading(true)
-    const timer = setTimeout(async () => {
-      try {
-        if (/^\d{8,14}$/.test(t)) {
-          const f = await lookupBarcode(t, fetch, ctl.signal)
-          setRemote(f ? [f] : [])
-          if (!f) setError('No product with that barcode in Open Food Facts.')
-        } else setRemote(await searchFoods(t, fetch, ctl.signal))
-      } catch (e) {
-        if ((e as Error).name !== 'AbortError') setError(e instanceof FoodLookupError ? e.message : 'Search failed. Your own foods still work offline.')
-      } finally { if (!ctl.signal.aborted) setLoading(false) }
-    }, 450)
-    return () => { ctl.abort(); clearTimeout(timer) }
-  }, [q, tab])
+  // Database search runs when asked (Enter or the button), not on every keystroke: Open Food Facts
+  // allows about 10 searches a minute per device and bans search-as-you-type. Barcodes look up at once.
+  const [searched, setSearched] = useState('')
+  const ctlRef = useRef<AbortController | null>(null)
+  const runSearch = async (raw: string) => {
+    const t = raw.trim()
+    if (t.length < 2) return
+    ctlRef.current?.abort()
+    const ctl = new AbortController(); ctlRef.current = ctl
+    setError(''); setLoading(true); setSearched(t)
+    try {
+      if (/^\d{8,14}$/.test(t)) {
+        const f = await lookupBarcode(t, fetch, ctl.signal)
+        setRemote(f ? [f] : [])
+        if (!f) setError('No product with that barcode in Open Food Facts. You can create it from the label.')
+      } else setRemote(await searchFoods(t, fetch, ctl.signal))
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') { setRemote([]); setError(e instanceof FoodLookupError ? e.message : 'Search failed. Your own foods still work offline.') }
+    } finally { if (!ctl.signal.aborted) setLoading(false) }
+  }
+  useEffect(() => () => ctlRef.current?.abort(), [])
+  useEffect(() => { if (q.trim() !== searched) { setRemote([]); setError('') } }, [q, searched])
 
   const submit = async (r: DetailResult) => {
     const saved = r.food.source === 'off' ? await upsertFood(r.food) : r.food
@@ -101,7 +104,7 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
   ]
   return (
     <Sheet title={title ?? (onPick ? 'Choose food' : `Add to ${MEAL_LABEL[meal]}`)} onClose={onClose} full>
-      <div className="search"><Search size={18} className="faint" /><input aria-label="Search foods, brands or barcodes" placeholder="Search foods, brands, barcodes" value={q} onChange={e => { setQ(e.target.value); setTab('search') }} autoFocus enterKeyHint="search" /></div>
+      <form className="search" role="search" onSubmit={e => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur?.(); void runSearch(q) }}><Search size={18} className="faint" /><input aria-label="Search foods, brands or barcodes" placeholder="Search foods, brands, barcodes" value={q} onChange={e => { setQ(e.target.value); setTab('search') }} autoFocus enterKeyHint="search" type="search" /></form>
       <div className="grid3" style={{ gridTemplateColumns: onPick ? 'repeat(2, minmax(0,1fr))' : 'repeat(4, minmax(0,1fr))' }}>
         <button className="btn sm" onClick={() => setSub('scan')}><Barcode size={16} /> Scan</button>
         {!onPick && <button className="btn sm" onClick={() => setSub('quick')}><Zap size={16} /> Quick</button>}
@@ -112,11 +115,13 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
 
       {tab === 'search' && (!q.trim() ? <Empty icon={<Search size={28} />} title="Search UK products and your foods" body="Type a food, brand or barcode number. Results come from your own foods first, then Open Food Facts." /> : <>
         {local.length > 0 && <><div className="section-title">Your foods</div><div className="list">{local.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={f.source !== 'off' ? SOURCE_LABEL[f.source] : undefined} />)}</div></>}
-        <div className="section-title row between"><span>Open Food Facts</span>{loading && <Loader2 size={16} className="spin" aria-label="Searching" />}</div>
+        <div className="section-title row between"><span>UK products · Open Food Facts</span>{loading && <Loader2 size={16} className="spin" aria-label="Searching" />}</div>
         {error && <p className="note">{error}</p>}
-        {remote.length > 0 ? <div className="list">{remote.map(f => <FoodRow key={f.barcode ?? f.id} f={f} onClick={() => setDetail(f)} />)}</div>
-          : !loading && !error && q.trim().length >= 3 && <p className="small muted" style={{ padding: '0 4px' }}>No matches. Try fewer words, a brand name, or create the food.</p>}
-        {q.trim().length > 0 && q.trim().length < 3 && <p className="small muted">Keep typing to search the database…</p>}
+        {searched !== q.trim() ? (
+          <button className="btn block" disabled={q.trim().length < 2 || loading} onClick={() => runSearch(q)}><Search size={16} /> Search products for “{q.trim()}”</button>
+        ) : loading ? <div className="list">{[0, 1, 2].map(i => <div key={i} className="li"><span className="main"><span className="sk line" style={{ width: '70%' }} /><span className="sk line" style={{ width: '40%', marginTop: 6 }} /></span></div>)}</div>
+          : remote.length > 0 ? <div className="list fadein">{remote.map(f => <FoodRow key={f.barcode ?? f.id} f={f} onClick={() => setDetail(f)} />)}</div>
+          : !error && <p className="small muted" style={{ padding: '0 4px' }}>No matches. Try fewer words or a brand name, scan the barcode, or create the food.</p>}
       </>)}
 
       {tab === 'recent' && (recents.length ? <div className="list">{recents.map(r => (
@@ -227,73 +232,6 @@ export function CustomFoodSheet({ seed, onClose, onSaved }: { seed?: Partial<Foo
       </div>
       {errs.length > 0 && <div className="err" role="alert">{errs.map(e => <div key={e}>{e}</div>)}</div>}
       <button className="btn primary block" onClick={save}>Save food</button>
-    </Sheet>
-  )
-}
-
-export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void; onFound: (f: FoodItem) => void; onMissing: (code: string) => void }) {
-  const video = useRef<HTMLVideoElement>(null)
-  const [status, setStatus] = useState<'starting' | 'scanning' | 'no-camera' | 'looking' | 'error'>('starting')
-  const [msg, setMsg] = useState('')
-  const [manual, setManual] = useState('')
-  const handled = useRef(false)
-
-  const handle = async (code: string) => {
-    if (handled.current) return
-    handled.current = true
-    haptic('success')
-    setStatus('looking')
-    try {
-      const local = await db.foods.where('barcode').equals(code).first()
-      if (local && local.source === 'custom') return onFound(local)
-      const f = await lookupBarcode(code)
-      if (f) onFound(local ? { ...f, id: local.id, favourite: local.favourite } : f)
-      else if (local) onFound(local)
-      else onMissing(code)
-    } catch (e) {
-      handled.current = false
-      setStatus('error'); setMsg((e as Error).message)
-    }
-  }
-
-  useEffect(() => {
-    let stop: (() => void) | undefined
-    let cancelled = false
-    ;(async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera api')
-        const { BrowserMultiFormatReader } = await import('@zxing/browser')
-        const reader = new BrowserMultiFormatReader()
-        const controls = await reader.decodeFromConstraints({ video: { facingMode: 'environment' } }, video.current!, r => { if (r) handle(r.getText()) })
-        if (cancelled) controls.stop(); else { stop = () => controls.stop(); setStatus('scanning') }
-      } catch { if (!cancelled) setStatus('no-camera') }
-    })()
-    return () => { cancelled = true; stop?.() }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const fromPhoto = async (file: File) => {
-    try {
-      const { BrowserMultiFormatReader } = await import('@zxing/browser')
-      const url = URL.createObjectURL(file)
-      const r = await new BrowserMultiFormatReader().decodeFromImageUrl(url)
-      URL.revokeObjectURL(url)
-      handle(r.getText())
-    } catch { setStatus('error'); setMsg('No barcode found in that photo. Try a closer, sharper photo or type the number.') }
-  }
-
-  return (
-    <Sheet title="Scan barcode" onClose={onClose}>
-      <video ref={video} className="scan" muted playsInline style={{ display: status === 'scanning' || status === 'starting' ? 'block' : 'none' }} aria-label="Camera preview" />
-      {status === 'scanning' && <p className="small muted center">Point the camera at the barcode.</p>}
-      {status === 'looking' && <p className="center"><Loader2 className="spin" /> Looking up product…</p>}
-      {status === 'no-camera' && <p className="note">Live camera isn't available here. Take a photo of the barcode instead, or type the number.</p>}
-      {status === 'error' && <p className="note warn">{msg}</p>}
-      <label className="btn block"><Camera size={18} /> Photo of barcode<input type="file" accept="image/*" capture="environment" hidden onChange={e => e.target.files?.[0] && fromPhoto(e.target.files[0])} /></label>
-      <div className="row">
-        <input className="input num grow" inputMode="numeric" placeholder="Type barcode number" aria-label="Barcode number" value={manual} onChange={e => setManual(e.target.value.replace(/\D/g, ''))} />
-        <button className="btn primary" disabled={manual.length < 8} onClick={() => handle(manual)}>Look up</button>
-      </div>
     </Sheet>
   )
 }

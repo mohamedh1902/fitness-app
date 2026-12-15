@@ -98,7 +98,8 @@ async function getJson(url: string, f: Fetch, signal?: AbortSignal) {
     throw new FoodLookupError('Could not reach the food database. Check your connection; you can still add the food manually.', 'network')
   }
   if (res.status === 404) throw new FoodLookupError('Product not found', 'not-found')
-  if (!res.ok) throw new FoodLookupError(`Food database error (${res.status})`, 'server')
+  if (res.status === 429 || res.status === 503) throw new FoodLookupError('The food database is busy or rate-limiting requests. Wait a minute and try again; your own foods still work.', 'server')
+  if (!res.ok) throw new FoodLookupError(`Food database error (${res.status}). Try again shortly.`, 'server')
   return res.json()
 }
 
@@ -116,15 +117,32 @@ export async function lookupBarcode(code: string, f: Fetch = fetch, signal?: Abo
 }
 
 /** Text search, UK products first (most-scanned first). */
+// Open Food Facts allows ~10 searches/min per IP: cache answers and refuse locally before the server bans us.
+const searchCache = new Map<string, { at: number; items: FoodItem[] }>()
+const searchTimes: number[] = []
+export const SEARCH_LIMIT_PER_MIN = 8
+
 export async function searchFoods(query: string, f: Fetch = fetch, signal?: AbortSignal, page = 1): Promise<FoodItem[]> {
   const q = query.trim()
   if (q.length < 2) return []
+  const key = `${q.toLowerCase()}|${page}`
+  const hit = searchCache.get(key)
+  if (hit && Date.now() - hit.at < 15 * 60_000) return hit.items
+  const now = Date.now()
+  while (searchTimes.length && now - searchTimes[0] > 60_000) searchTimes.shift()
+  if (searchTimes.length >= SEARCH_LIMIT_PER_MIN) {
+    const wait = Math.ceil((60_000 - (now - searchTimes[0])) / 1000)
+    throw new FoodLookupError(`That's a lot of searches in a minute. Open Food Facts allows about 10, so try again in ${wait} s. Barcode lookups still work.`, 'server')
+  }
+  searchTimes.push(now)
   const params = new URLSearchParams({ search_terms: q, search_simple: '1', action: 'process', json: '1', page_size: '30', page: String(page), fields: FIELDS, sort_by: 'unique_scans_n' })
   const data = await getJson(`${UK}/cgi/search.pl?${params}`, f, signal)
   const items = ((data.products ?? []) as OffProduct[]).map(mapProduct).filter(Boolean) as FoodItem[]
   // de-duplicate by barcode
   const seen = new Set<string>()
-  return items.filter(i => (i.barcode ? !seen.has(i.barcode) && (seen.add(i.barcode), true) : true))
+  const out = items.filter(i => (i.barcode ? !seen.has(i.barcode) && (seen.add(i.barcode), true) : true))
+  searchCache.set(key, { at: Date.now(), items: out })
+  return out
 }
 
 export function offProductUrl(code: string) { return `${BASE}/product/${code}` }

@@ -54,3 +54,9 @@ describe('Open Food Facts client', () => {
     expect(f.mock.calls[0][0]).toContain('uk.openfoodfacts.org')
   })
 })
+
+import { validGtin } from '../../src/features/food/Scanner'
+describe('barcode check digits', () => {
+  it('accepts real EAN-13 and EAN-8 codes', () => { expect(validGtin('5000157024671')).toBe(true); expect(validGtin('96385074')).toBe(true) })
+  it('rejects a misread digit', () => { expect(validGtin('5000157024672')).toBe(false) })
+})
