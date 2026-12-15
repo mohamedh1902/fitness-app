@@ -19,9 +19,9 @@ type Tab = 'weight' | 'body' | 'nutrition' | 'strength' | 'activity' | 'wellness
 type Range = '7' | '30' | '90' | '180' | '365' | 'custom'
 
 export default function Progress() {
-  const { today } = useApp()
+  const { today, prefs } = useApp()
   const [tab, setTab] = useState<Tab>('weight')
-  const [range, setRange] = useState<Range>('30')
+  const [range, setRange] = useState<Range>(() => ({ '1W': '7', '1M': '30', '3M': '90', '6M': '180', '1Y': '365' } as const)[prefs.charts.defaultRange] ?? '30')
   const [custom, setCustom] = useState({ from: addDays(today, -29), to: today })
   const from = range === 'custom' ? custom.from : addDays(today, -(Number(range) - 1))
   const to = range === 'custom' ? custom.to : today
@@ -47,14 +47,16 @@ const short = (d: DateKey) => formatDay(d, { day: 'numeric', month: 'short' })
 const idx = (from: DateKey) => (d: DateKey) => daysBetween(from, d)
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined)
 function Delta({ now, prev, unit, invert, dp = 0 }: { now?: number; prev?: number; unit: string; invert?: boolean; dp?: number }) {
-  if (now == null || prev == null) return null
+  const { prefs } = useApp()
+  if (now == null || prev == null || prefs.charts.comparison === 'none') return null
   const d = now - prev
   const good = invert ? d < 0 : d > 0
   return <span className={`tag ${Math.abs(d) < 10 ** -dp ? '' : good ? 'good' : 'warn'}`}>{d >= 0 ? '+' : '−'}{Math.abs(d).toFixed(dp)} {unit} vs previous</span>
 }
 
 function WeightTab({ from, to, days }: P) {
-  const { profile, targets } = useApp()
+  const { profile, targets, prefs } = useApp()
+  const cp = prefs.charts
   const weights = useLiveQuery(() => db.weights.toArray(), [], [])
   const intake = useLiveQuery(() => intakeDays(addDays(from, -1), to), [from, to], [])
   const [sheet, setSheet] = useState(false)
@@ -78,8 +80,8 @@ function WeightTab({ from, to, days }: P) {
       <div className="cardhead"><span className="label">Weight</span><button className="btn sm" onClick={() => setSheet(true)}><Plus size={16} /> Log</button></div>
       {series.length ? <>
         <div className="row between"><div><div className="tiny muted">Trend weight</div><div className="big num">{fmtWeight(st.trend, wu)}</div></div><div className="right"><div className="tiny muted">Change in period</div><div className="mid num">{changeNow != null ? `${changeNow > 0 ? '+' : '−'}${fmtWeight(Math.abs(changeNow), wu)}` : '—'}</div><Delta now={changeNow} prev={changePrev} unit={wu === 'kg' ? 'kg' : 'lb'} dp={1} invert={profile.goal === 'lose'} /></div></div>
-        <Chart ariaLabel="Scale weight and trend weight" series={[{ name: 'Scale', color: 'var(--ink3)', kind: 'dots', points: series.map(p => ({ x: x(p.date), y: conv(p.scale) })) }, { name: 'Trend', color: 'var(--accent)', points: series.map(p => ({ x: x(p.date), y: conv(p.trend) })) }]} xLabel={i => short(addDays(from, i))} yFmt={v => v.toFixed(1)} target={profile.goalWeightKg ? { y: conv(profile.goalWeightKg)!, label: 'goal' } : undefined} />
-        <Legend items={[{ name: 'Daily weigh-ins', color: 'var(--ink3)' }, { name: 'Trend (smoothed)', color: 'var(--accent)' }]} />
+        <Chart ariaLabel="Scale weight and trend weight" series={[...(cp.scaleDots || !cp.trendLine ? [{ name: 'Scale', color: 'var(--ink3)', kind: 'dots' as const, points: series.map(p => ({ x: x(p.date), y: conv(p.scale) })) }] : []), ...(cp.trendLine ? [{ name: 'Trend', color: 'var(--accent)', points: series.map(p => ({ x: x(p.date), y: conv(p.trend) })) }] : [])]} xLabel={i => short(addDays(from, i))} yFmt={v => v.toFixed(1)} target={profile.goalWeightKg ? { y: conv(profile.goalWeightKg)!, label: 'goal' } : undefined} />
+        {cp.detail === 'detailed' && <Legend items={[...(cp.scaleDots || !cp.trendLine ? [{ name: 'Daily weigh-ins', color: 'var(--ink3)' }] : []), ...(cp.trendLine ? [{ name: 'Trend (smoothed)', color: 'var(--accent)' }] : [])]} />}
       </> : <Empty title="No weigh-ins yet" body="Weigh in a few times a week; the trend line separates real change from water swings." />}
     </div>
     {st.latest && <div className="card"><dl className="kv">
@@ -204,7 +206,7 @@ function NutritionTab({ from, to, days }: P) {
 }
 
 function StrengthTab({ from, to, days }: P) {
-  const { profile, today } = useApp()
+  const { profile, today, prefs } = useApp()
   const lib = useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), [], new Map<string, Exercise>())
   const sessions = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
   const used = [...new Set(sessions.flatMap(s => s.exercises.map(e => e.exerciseId)))].filter(id => lib.has(id) && lib.get(id)!.equipment !== 'cardio')
@@ -226,7 +228,7 @@ function StrengthTab({ from, to, days }: P) {
     </div>
     <div className="card">
       <span className="label small muted">Weekly volume (kg) and sessions</span>
-      <Chart ariaLabel="Weekly volume" height={150} series={[{ name: 'Volume', color: 'var(--accent)', kind: 'bars', points: weeks.map((w, i) => ({ x: i, y: w.volume })) }]} xLabel={i => short(weeks[i].week)} yFmt={v => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(Math.round(v)))} />
+      <Chart ariaLabel="Weekly volume" height={150} series={[{ name: 'Volume', color: 'var(--accent)', kind: prefs.charts.volumeChart === 'line' ? undefined : 'bars', points: weeks.map((w, i) => ({ x: i, y: w.volume })) }]} xLabel={i => short(weeks[i].week)} yFmt={v => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(Math.round(v)))} />
     </div>
     {used.length > 0 && <div className="card">
       <Field label="Exercise"><select className="input" value={exId} onChange={e => setEx(e.target.value)}>{used.map(id => <option key={id} value={id}>{lib.get(id)?.name}</option>)}</select></Field>

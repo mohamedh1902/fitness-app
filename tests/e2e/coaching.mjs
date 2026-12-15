@@ -54,7 +54,7 @@ await step('switch weight unit to stone', async () => {
   await page.goto(URL + '#/')
   await page.waitForTimeout(500)
   await shot('home-stone')
-  await expectText(page.locator('.card').filter({ hasText: 'Weight' }), /\d+ st \d+(\.\d)? lb/, 'weight in stone')
+  await expectText(page.locator('.card').filter({ has: page.locator('.label', { hasText: 'Weight' }) }), /\d+ st \d+(\.\d)? lb/, 'weight in stone')
 })
 await step('export JSON', async () => {
   await page.goto(URL + '#/profile/data')
