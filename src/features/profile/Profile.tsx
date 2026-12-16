@@ -1,7 +1,10 @@
-import { Fragment, lazy, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
+import { lazyPreload } from '../../app/lazy'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-const Personalise = lazy(() => import('./Personalise'))
-const Imports = lazy(() => import('./Imports'))
+const Personalise = lazyPreload(() => import('./Personalise'))
+const Imports = lazyPreload(() => import('./Imports'))
+// this module itself is fetched in the background; warm its sub-screens a little later
+setTimeout(() => { void Personalise.preload().catch(() => {}); void Imports.preload().catch(() => {}) }, 3000)
 import { HealthConnectCard } from './HealthConnect'
 import { ExerciseLibrarySettings, PrivacyPage } from './MoreSettings'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -19,7 +22,7 @@ import { Field, NumInput, Seg, Sheet, Chips } from '../../ui/kit'
 import { HeightInput, WeightInput } from '../../ui/inputs'
 import { DEFAULT_MODEL } from '../../services/ai'
 
-const Account = lazy(() => import('../auth/Account'))
+const Account = lazyPreload(() => import('../auth/Account'))
 
 export default function Profile() {
   return (

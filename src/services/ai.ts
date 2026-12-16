@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk'
+import type Anthropic from '@anthropic-ai/sdk'
 import { TOOL_DEFS, runTool } from './dataTools'
 import { PROPOSE_TOOL, parseAction, type CoachAction } from './coachActions'
 
@@ -11,17 +11,23 @@ export const DEFAULT_MODEL = 'claude-opus-5-5'
 
 export class AiNotConfigured extends Error { constructor() { super('Add an Anthropic API key in You → AI coach to use AI features.') } }
 
-function client(apiKey?: string) {
+// The SDK is only downloaded the first time an AI feature is used, so it stays out of the start-up bundle.
+let SDK: typeof Anthropic | undefined
+async function client(apiKey?: string) {
   if (!apiKey) throw new AiNotConfigured()
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
+  SDK ??= (await import('@anthropic-ai/sdk')).default
+  return new SDK({ apiKey, dangerouslyAllowBrowser: true })
 }
 
 export function aiErrorMessage(e: unknown): string {
   if (e instanceof AiNotConfigured) return e.message
-  if (e instanceof Anthropic.AuthenticationError) return 'The API key was rejected. Check it in You → AI coach.'
-  if (e instanceof Anthropic.RateLimitError) return 'The AI service is busy (rate limited). Try again in a minute.'
-  if (e instanceof Anthropic.APIConnectionError) return "Couldn't reach the AI service. Check your connection."
-  if (e instanceof Anthropic.APIError) return `AI service error (${e.status ?? 'unknown'}).`
+  if (SDK) {
+    if (e instanceof SDK.AuthenticationError) return 'The API key was rejected. Check it in You → AI coach.'
+    if (e instanceof SDK.RateLimitError) return 'The AI service is busy (rate limited). Try again in a minute.'
+    if (e instanceof SDK.APIConnectionError) return "Couldn't reach the AI service. Check your connection."
+    if (e instanceof SDK.APIError) return `AI service error (${e.status ?? 'unknown'}).`
+  }
+  if (e instanceof TypeError && /fetch|import|module/i.test(e.message)) return "Couldn't reach the AI service. Check your connection."
   return (e as Error)?.message ?? 'Something went wrong'
 }
 
@@ -55,7 +61,7 @@ Be realistic about cooking oils, sauces and dressings, which are often missed. I
 These are estimates and will be reviewed by the user. Never claim certainty you don't have; mark confidence honestly. If the input contains no food, return an empty items list and explain in assumptions.`
 
 export async function estimateMeal(opts: { apiKey?: string; model?: string; text?: string; image?: { base64: string; mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' } }): Promise<MealEstimate> {
-  const c = client(opts.apiKey)
+  const c = await client(opts.apiKey)
   const content: Anthropic.Beta.BetaContentBlockParam[] = []
   if (opts.image) content.push({ type: 'image', source: { type: 'base64', media_type: opts.image.mediaType, data: opts.image.base64 } })
   content.push({ type: 'text', text: opts.text?.trim() ? `Meal description: ${opts.text.trim()}` : 'Estimate the meal in this photo.' })
@@ -92,7 +98,7 @@ You can read the user's own logged data through the provided tools. Rules:
 export interface ChatTurn { role: 'user' | 'assistant'; text: string }
 
 export async function coachReply(opts: { apiKey?: string; model?: string; history: ChatTurn[]; allowData?: boolean; page?: string; onTool?: (name: string) => void; onAction?: (a: CoachAction) => void }): Promise<string> {
-  const c = client(opts.apiKey)
+  const c = await client(opts.apiKey)
   const messages: Anthropic.Beta.BetaMessageParam[] = opts.history.slice(-16).map(t => ({ role: t.role, content: t.text }))
   const tools = [...(opts.allowData === false ? [] : TOOL_DEFS.map(t => ({ ...t, strict: true }))), PROPOSE_TOOL] as unknown as Anthropic.Beta.BetaTool[]
   const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: COACH_SYSTEM }]

@@ -49,8 +49,13 @@ export function startOfWeek(key: DateKey): DateKey {
   return addDays(key, -((wd + 6) % 7))
 }
 
+// Building an Intl formatter is slow (tens of microseconds); lists call this hundreds of times, so reuse them.
+const FMT = new Map<string, Intl.DateTimeFormat>()
 export function formatDay(key: DateKey, opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }): string {
-  return new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: 'UTC' }).format(new Date(toUtc(key)))
+  const k = JSON.stringify(opts)
+  let f = FMT.get(k)
+  if (!f) { f = new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: 'UTC' }); FMT.set(k, f) }
+  return f.format(new Date(toUtc(key)))
 }
 
 export function ageFrom(birthDate: DateKey, today: DateKey): number {

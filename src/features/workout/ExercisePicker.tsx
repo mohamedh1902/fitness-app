@@ -1,7 +1,8 @@
+import { useExerciseList } from '../../db/exerciseStore'
 import { useApp } from '../../app/ctx'
 import { Figure } from '../../ui/figure/Figure'
 import { patternFor } from '../../ui/figure/patterns'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, Plus, Search, Star, X } from 'lucide-react'
 import { db, uid } from '../../db/db'
@@ -39,7 +40,7 @@ export const GOAL_FILTERS: Group<string>[] = (['strength', 'hypertrophy', 'power
 /** The lifts most people look for first. */
 export const POPULAR = ['bench-press', 'squat', 'deadlift', 'ohp', 'pull-up', 'lat-pulldown', 'barbell-row', 'rdl', 'leg-press', 'db-bench-press', 'incline-db-press', 'lateral-raise',
   'tricep-pushdown', 'db-curl', 'hip-thrust', 'leg-curl', 'leg-extension', 'seated-cable-row', 'standing-calf-raise', 'plank']
-const PAGE = 60
+const PAGE = 30
 
 export { searchExercises } from './search'
 import { searchExercises } from './search'
@@ -66,7 +67,7 @@ export function ExerciseBrowser({ selected, onTap, onCreate, autoFocus, renderAc
   const [fm, setFm] = useState<string[]>([]); const [fe, setFe] = useState<string[]>([]); const [fv, setFv] = useState<string[]>([])
   const [ft, setFt] = useState<string[]>([]); const [fl, setFl] = useState<string[]>([]); const [fg, setFg] = useState<string[]>([]); const [fq, setFq] = useState<string[]>([])
   const [favOnly, setFavOnly] = useState(false)
-  const all = useLiveQuery(() => db.exercises.toArray(), [], undefined)
+  const all = useExerciseList()
   const usage = useUsage()
   const filtering = !!(q.trim() || fm.length || fe.length || fv.length || ft.length || fl.length || fg.length || fq.length || favOnly)
   const list = useMemo(() => {
@@ -208,7 +209,8 @@ export function CustomExerciseSheet({ seedName, existing, onClose, onSaved }: { 
 }
 
 /** Small still of the movement (end position). With no fitting illustration it shows the muscles worked, never a blank tile. */
-export function ExerciseThumb({ ex }: { ex: Exercise }) {
+// memoised: the drawing only depends on the exercise, and lists re-render on every keystroke and filter tap
+export const ExerciseThumb = memo(function ExerciseThumb({ ex }: { ex: Exercise }) {
   const p = patternFor(ex)
   return <span className="figure-thumb" aria-hidden>{p ? <Figure id={p} size={52} still="end" label="" animate={false} fit /> : <MuscleMap primary={ex.primary} secondary={ex.secondary} size={46} />}</span>
-}
+})

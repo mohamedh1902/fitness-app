@@ -1,5 +1,6 @@
 import { dueReminders, firedToday, gatherReminderData, markFired, notify } from './services/reminders'
-import { useCallback, useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from 'react'
+import { lazyPreload } from './app/lazy'
 import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { MenuButton, SideMenu, useEdgeSwipe, useHold, useHomeSwipe } from './app/SideMenu'
 import { AuthScreen, DeviceConflict, useAuth } from './features/auth/AuthScreen'
@@ -17,22 +18,15 @@ import { RouteTransition, usePreload } from './app/nav'
 import { themeVars, type TabId } from './core/prefs'
 import { setHapticLevel } from './services/haptics'
 
-const loadFood = () => import('./features/food/Food')
-const loadWorkout = () => import('./features/workout/Workout')
-const loadLive = () => import('./features/workout/LiveWorkout')
-const loadProgress = () => import('./features/progress/Progress')
-const loadProfile = () => import('./features/profile/Profile')
-const loadAssistant = () => import('./features/assistant/Assistant')
-const loadQuick = () => import('./features/QuickActions')
-const Food = lazy(loadFood)
-const Workout = lazy(loadWorkout)
-const LiveWorkout = lazy(loadLive)
-const Progress = lazy(loadProgress)
-const Profile = lazy(loadProfile)
-const Assistant = lazy(loadAssistant)
-const Search = lazy(() => import('./features/Search'))
-const QuickActions = lazy(loadQuick)
-const PRELOAD = [loadFood, loadWorkout, loadLive, loadProgress, loadProfile, loadAssistant, loadQuick]
+const Food = lazyPreload(() => import('./features/food/Food'))
+const Workout = lazyPreload(() => import('./features/workout/Workout'))
+const LiveWorkout = lazyPreload(() => import('./features/workout/LiveWorkout'))
+const Progress = lazyPreload(() => import('./features/progress/Progress'))
+const Profile = lazyPreload(() => import('./features/profile/Profile'))
+const Assistant = lazyPreload(() => import('./features/assistant/Assistant'))
+const Search = lazyPreload(() => import('./features/Search'))
+const QuickActions = lazyPreload(() => import('./features/QuickActions'))
+const PRELOAD = [Food, Workout, LiveWorkout, Progress, Profile, Assistant, QuickActions, Search].map(c => c.preload)
 
 /** Applies appearance preferences to the document: colours, scheme, text size, density, motion, haptics. */
 function Appearance() {

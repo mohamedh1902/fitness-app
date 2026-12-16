@@ -110,7 +110,7 @@ await step('privacy page: AI data access toggle persists', async () => {
   await page.getByText('Where your data lives').waitFor()
   const t = page.getByRole('switch', { name: /Let the assistant read my logged data/ })
   if (!((await t.getAttribute('aria-checked')) === 'true')) throw new Error('default should be on')
-  await t.click({ force: true })
+  await t.click({ force: true }); await page.waitForTimeout(300)
   await page.reload(); await page.waitForTimeout(600)
   if ((await page.getByRole('switch', { name: /Let the assistant read my logged data/ }).getAttribute('aria-checked')) === 'true') throw new Error('not saved')
 })

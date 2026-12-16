@@ -1,3 +1,4 @@
+import { useExerciseMap } from '../../db/exerciseStore'
 import { Fragment, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -9,7 +10,7 @@ import { addDays, dateRange, daysBetween, formatDay, type DateKey } from '../../
 import { dailyWeights, trendSeries } from '../../core/trend'
 import { macroSplit, sum } from '../../core/nutrition'
 import { e1rmHistory, muscleSets, sessionStats, weeklyVolumeSeries, detectPrs } from '../../core/workout'
-import type { Exercise, Muscle, WorkoutSession } from '../../core/types'
+import type { Muscle, WorkoutSession } from '../../core/types'
 import { fmtLength, fmtLoad, fmtWeight, weightFromKg, cmToIn, inToCm } from '../../core/units'
 import { MUSCLE_LABEL } from '../../data/exercises'
 import { Chart, Legend } from '../../ui/charts'
@@ -211,7 +212,7 @@ function NutritionTab({ from, to, days }: P) {
 
 function StrengthTab({ from, to, days }: P) {
   const { profile, today, prefs } = useApp()
-  const lib = useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), [], new Map<string, Exercise>())
+  const lib = useExerciseMap()
   const sessions = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
   const used = [...new Set(sessions.flatMap(s => s.exercises.map(e => e.exerciseId)))].filter(id => lib.has(id) && lib.get(id)!.equipment !== 'cardio')
   const [ex, setEx] = useState<string>('')

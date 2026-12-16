@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { addDays, weekday, type DateKey } from '../../core/dates'
-import { useLiveQuery } from 'dexie-react-hooks'
 import { Activity, Dumbbell, Flame, Heart, Mountain, Target, Trophy, Zap, type LucideIcon } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
@@ -21,7 +20,7 @@ export function estMinutes(t: WorkoutTemplate) {
 }
 
 
-export function useLib() { return useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), [], new Map<string, Exercise>()) }
+export { useExerciseMap as useLib } from '../../db/exerciseStore'
 
 /** Main muscles a routine trains, most sets first. */
 export function routineMuscles(t: WorkoutTemplate, lib: Map<string, Exercise>, n = 3) {

@@ -1,3 +1,4 @@
+import { useExerciseMap } from '../../db/exerciseStore'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -49,7 +50,7 @@ function Session({ initial }: { initial: WorkoutSession }) {
   const wp = prefs.workout
   const [s, setS] = useState(initial)
   const editing = initial.status === 'completed'
-  const lib = useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), [], new Map<string, Exercise>())
+  const lib = useExerciseMap()
   const history = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
   const checkins = useLiveQuery(() => db.wellness.where('date').between(addDays(today, -15), today, true, true).toArray(), [today], [])
   const lowReadiness = (readiness(today, checkins).score ?? 100) < 45

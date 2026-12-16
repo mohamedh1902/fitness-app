@@ -383,8 +383,8 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .excard-main .meta { font-size: calc(13px * var(--fs, 1)); color: var(--ink2); }
 .clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tick { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line2); display: grid; place-items: center; flex-shrink: 0; }
-.tick.on { background: var(--accent); border-color: var(--accent); color: #fff; animation: pop calc(.2s * var(--t)); }
-@keyframes pop { 50% { transform: scale(1.18); } }
+.tick.on { background: var(--accent); border-color: var(--accent); color: #fff; animation: tickpop calc(.2s * var(--t)); }
+@keyframes tickpop { 50% { transform: scale(1.18); } }
 .seltray { display: grid; gap: 8px; }
 .seltray .chips { max-height: 76px; overflow-y: auto; flex-wrap: wrap; display: flex; gap: 6px; }
 .figure-thumb svg { display: block; }

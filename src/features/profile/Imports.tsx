@@ -1,4 +1,6 @@
-import { lazy, useMemo, useState } from 'react'
+import { useExerciseMap } from '../../db/exerciseStore'
+import { useMemo, useState } from 'react'
+import { lazyPreload } from '../../app/lazy'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, ChevronRight, Dumbbell, FileUp, Heart, Undo2, Utensils } from 'lucide-react'
@@ -22,7 +24,7 @@ function Head({ title, to = '/profile/data' }: { title: string; to?: string }) {
 const fmtDate = (d: string) => formatDay(d, { day: 'numeric', month: 'short', year: 'numeric' })
 const range = (dates: string[]) => { if (!dates.length) return ''; const s = [...dates].sort(); return s[0] === s[s.length - 1] ? fmtDate(s[0]) : `${fmtDate(s[0])} to ${fmtDate(s[s.length - 1])}` }
 const pl = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const ShortcutSync = lazy(() => import('./ShortcutSync'))
+const ShortcutSync = lazyPreload(() => import('./ShortcutSync'))
 const SOURCE = { strong: 'Strong', mfp: 'MyFitnessPal', 'apple-health': 'Apple Health' } as const
 
 export default function Imports() {
@@ -115,8 +117,7 @@ const setLabel = (s: StrongSet, unit: 'kg' | 'lb') => s.empty ? 'no reps logged'
 function StrongImport() {
   const { toast, profile } = useApp()
   const nav = useNavigate()
-  const libArr = useLiveQuery(() => db.exercises.toArray(), [])
-  const lib = useMemo(() => new Map((libArr ?? []).map(e => [e.id, e])), [libArr])
+  const lib = useExerciseMap()
   const [file, setFile] = useState<string>()
   const [p, setP] = useState<StrongParse>()
   const [mode, setMode] = useState<'routines' | 'history'>('routines')

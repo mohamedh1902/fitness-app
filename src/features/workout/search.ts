@@ -10,6 +10,7 @@ const SYN: Record<string, string> = { db: 'dumbbell', bb: 'barbell', kb: 'kettle
 
 // cached per exercise object: searching 1,400 exercises on every keystroke stays cheap
 const cache = new WeakMap<Exercise, { hay: string; names: string[] }>()
+const SORTED = new WeakMap<Exercise[], Exercise[]>()
 function index(e: Exercise) {
   let c = cache.get(e)
   if (!c) {
@@ -29,7 +30,7 @@ const has = (text: string, w: string) => text.includes(w) || (w === 'lateral' &&
  * the user's custom exercises rank ahead of variations from the wider catalogue. */
 export function searchExercises(all: Exercise[], q: string) {
   const t = words(q)
-  if (!t.length) return [...all].sort((a, b) => a.name.localeCompare(b.name, 'en-GB'))
+  if (!t.length) { let s = SORTED.get(all); if (!s) { s = [...all].sort((a, b) => a.name.localeCompare(b.name, 'en-GB')); SORTED.set(all, s) } return s }
   const full = norm(q)
   return all.map(e => {
     const { hay, names } = index(e)
