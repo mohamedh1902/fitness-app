@@ -1,9 +1,9 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, CloudOff, Copy, LogOut, RefreshCw, Server, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { backendConfig, deleteAccount, passwordProblems, setBackendConfig, signOut, updateEmail, updatePassword, validEmail } from '../../services/auth'
-import { forgetDevice, onSyncChange, syncNow, syncState } from '../../services/sync'
+import { dismissConflict, forgetDevice, listConflicts, onSyncChange, restoreConflict, syncNow, syncState, type Conflict } from '../../services/sync'
 import { Field, Sheet, Toggle } from '../../ui/kit'
 import { PasswordInput, useAuth } from './AuthScreen'
 import schemaSql from '../../../docs/supabase/schema.sql?raw'
@@ -43,6 +43,7 @@ export default function Account() {
           <button className="btn" disabled={sync.status === 'syncing'} onClick={async () => { await syncNow(); toast(syncState().status === 'idle' ? 'Synced' : 'Sync didn\'t finish; it will retry') }}><RefreshCw size={16} /> Sync now</button>
           <p className="tiny faint">Progress photos and exercise photos stay on this device only.</p>
         </div>
+        {!!sync.conflicts && <Clashes />}
         <div className="list">
           <button className="li" onClick={() => setSheet('email')}><span className="main"><span className="title">Change email</span></span></button>
           <button className="li" onClick={() => setSheet('password')}><span className="main"><span className="title">Change password</span></span></button>
@@ -128,4 +129,45 @@ function ServerSheet({ onClose }: { onClose: () => void }) {
     </details>
     {localStorage.getItem('backend-config') && <button className="btn sm" onClick={() => { setBackendConfig(null); onClose() }}>Remove server from this device</button>}
   </Sheet>
+}
+
+const TABLE_NAMES: Record<string, string> = {
+  profile: 'Profile', settings: 'Settings', foods: 'Food', entries: 'Diary entry', recipes: 'Recipe', meals: 'Saved meal', weights: 'Weigh-in',
+  measurements: 'Measurement', water: 'Water', activity: 'Activity day', cardio: 'Cardio', wellness: 'Wellness check-in', exercises: 'Exercise',
+  templates: 'Routine', programmes: 'Programme', sessions: 'Workout', supplements: 'Supplement', supplementLogs: 'Supplement log', mealPlan: 'Meal plan',
+  shopping: 'Shopping item', checkins: 'Coaching check-in', habits: 'Habit', dayStatus: 'Day status', imports: 'Import',
+}
+/** One line saying what the clashing row is, from fields most rows have. */
+export function describeRow(tbl: string, data: unknown, deleted: boolean) {
+  const d = (data ?? {}) as Record<string, unknown>
+  const what = [d.name, d.title, d.date].find(v => typeof v === 'string' && v) as string | undefined
+  return `${TABLE_NAMES[tbl] ?? tbl}${what ? `: ${what}` : ''}${deleted ? ' (deleted)' : ''}`
+}
+const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** Changes that weren't applied because a newer version had already been saved from another device. */
+function Clashes() {
+  const { toast } = useApp()
+  const [list, setList] = useState<Conflict[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const load = () => listConflicts().then(setList, () => setList([]))
+  useEffect(() => { void load() }, [])
+  const act = async (c: Conflict, keepMine: boolean) => {
+    setBusy(true)
+    try { if (keepMine) await restoreConflict(c); else await dismissConflict(c); toast(keepMine ? 'That version is back and synced' : 'Kept the current version'); await load() }
+    catch (e) { toast(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy(false) }
+  }
+  return <div className="card" aria-label="Sync clashes">
+    <div className="cardhead"><span className="label">Clashes to check</span><span className="tag warn">{list?.length ?? '…'}</span></div>
+    <p className="small muted">These changes were saved on a device after a newer version had already been saved on another one. Nothing was overwritten: the newer version is in use, and each change below is kept until you decide.</p>
+    {list?.map(c => <div key={c.tbl + c.id + c.created_at} className="clash">
+      <div className="small"><b>{describeRow(c.tbl, c.data, c.deleted)}</b></div>
+      <div className="tiny faint">Refused {when(c.created_at)}; the version in use was saved {when(c.server_at)}</div>
+      <div className="row" style={{ gap: 8, marginTop: 6 }}>
+        <button className="btn sm" disabled={busy} onClick={() => act(c, false)}>Keep current</button>
+        <button className="btn sm" disabled={busy} onClick={() => act(c, true)}>Use this version</button>
+      </div>
+    </div>)}
+  </div>
 }

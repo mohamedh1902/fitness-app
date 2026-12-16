@@ -57,18 +57,42 @@ export function mockSupabase(page, { confirmEmail = true, accessTtl = 3600, stat
     if (path === '/rest/v1/records') {
       if (!me) return json(route, 401, { message: 'JWT expired' })
       if (req.method() === 'POST') {
+        // like the records_touch trigger: an upload based on an older version than the stored one is refused
+        // and kept in record_conflicts; base_at '-infinity' means "never seen it", null means an old client
+        const saved = []
+        if (st.legacy && body.some(r => 'base_at' in r)) return json(route, 400, { code: 'PGRST204', message: "Could not find the 'base_at' column of 'records' in the schema cache" })
         for (const r of body) {
           if (r.user_id !== me.id) return json(route, 403, { message: 'new row violates row-level security policy' })
           const i = records.findIndex(x => x.user_id === me.id && x.tbl === r.tbl && x.id === r.id)
-          const row = { ...r, updated_at: new Date(clock.t += 1).toISOString() }
+          if (i >= 0 && r.base_at != null && (r.base_at === '-infinity' || records[i].updated_at > r.base_at)) {
+            st.conflicts ??= []
+            st.conflicts.push({ user_id: me.id, tbl: r.tbl, id: r.id, data: r.data, deleted: r.deleted, base_at: r.base_at, server_at: records[i].updated_at, created_at: new Date(clock.t += 1).toISOString() })
+            continue
+          }
+          const row = { ...r, base_at: null, updated_at: new Date(clock.t += 1).toISOString() }
           if (i >= 0) records[i] = row; else records.push(row)
+          saved.push(row)
         }
-        return json(route, 201, null)
+        const rep = (req.headers()['prefer'] ?? '').includes('return=representation')
+        return json(route, 201, rep ? saved.map(({ tbl, id, updated_at }) => ({ tbl, id, updated_at })) : null)
       }
       const gt = (u.searchParams.get('updated_at') ?? 'gt.1970').slice(3)
+      const tbl = u.searchParams.get('tbl')?.slice(3), id = u.searchParams.get('id')?.slice(3)
       const limit = Number(u.searchParams.get('limit') ?? 1000)
-      const rows = records.filter(r => r.user_id === me.id && r.updated_at > gt).sort((a, b) => a.updated_at.localeCompare(b.updated_at)).slice(0, limit)
+      const rows = records.filter(r => r.user_id === me.id && r.updated_at > gt && (!tbl || r.tbl === tbl) && (!id || r.id === id)).sort((a, b) => a.updated_at.localeCompare(b.updated_at)).slice(0, limit)
       return json(route, 200, rows.map(({ tbl, id, data, deleted, updated_at }) => ({ tbl, id, data, deleted, updated_at })))
+    }
+    if (path === '/rest/v1/record_conflicts') {
+      if (st.legacy) return json(route, 404, { code: 'PGRST205', message: 'not found' })
+      if (!me) return json(route, 401, { message: 'JWT expired' })
+      st.conflicts ??= []
+      const mine = st.conflicts.filter(c => c.user_id === me.id)
+      if (req.method() === 'DELETE') {
+        const f = k => u.searchParams.get(k)?.slice(3)
+        st.conflicts = st.conflicts.filter(c => !(c.user_id === me.id && c.tbl === f('tbl') && c.id === f('id') && c.created_at === f('created_at')))
+        return json(route, 204, null)
+      }
+      return json(route, 200, mine.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(({ user_id: _u, ...c }) => c))
     }
     if (path === '/rest/v1/rpc/delete_account') {
       if (!me) return json(route, 401, {})

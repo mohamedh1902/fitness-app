@@ -5,7 +5,7 @@ import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-route
 import { MenuButton, SideMenu, useEdgeSwipe, useHold, useHomeSwipe } from './app/SideMenu'
 import { AuthScreen, DeviceConflict, useAuth } from './features/auth/AuthScreen'
 import { signOut } from './services/auth'
-import { adoptDevice, deviceStatusFor, startSync, syncNow, wipeDeviceFor } from './services/sync'
+import { adoptDevice, deviceStatusFor, onSyncChange, startSync, syncNow, syncState, wipeDeviceFor } from './services/sync'
 import { Dumbbell, Home as HomeIcon, LineChart, Plus, Sparkles, User, Utensils, Timer, Pause, Play, X } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AppProvider, useApp } from './app/ctx'
@@ -184,6 +184,19 @@ function useTargetCelebrations() {
   }, [entries, today, targets.macros.protein, toast])
 }
 
+/** Tell the user when a sync found a change that clashed with a newer one from another device. */
+function useClashNotice() {
+  const { toast } = useApp()
+  const seen = useRef<number | undefined>(undefined)
+  useEffect(() => onSyncChange(() => {
+    const s = syncState()
+    if (s.newClashes && s.lastSync !== seen.current) {
+      seen.current = s.lastSync
+      toast(`${s.newClashes === 1 ? 'A change' : `${s.newClashes} changes`} clashed with newer data from another device. Nothing was overwritten: check Account.`)
+    }
+  }), [toast])
+}
+
 function Shell() {
   const { profile, prefs } = useApp()
   const [chat, setChat] = useState<'closed' | 'open' | 'min'>('closed')
@@ -191,6 +204,7 @@ function Shell() {
   useReminders()
   useHealthAutoSync()
   useTargetCelebrations()
+  useClashNotice()
   useEffect(() => { const o = () => setChat('open'); window.addEventListener('open-coach', o); return () => window.removeEventListener('open-coach', o) }, [])
   const [quick, setQuick] = useState(false)
   const [menu, setMenu] = useState(false)

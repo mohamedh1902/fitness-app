@@ -22,6 +22,8 @@ export interface ExerciseMedia {
 }
 /** One completed import (Strong, MyFitnessPal...): lets the user see and undo exactly what it added. */
 export interface ImportBatch { id: string; source: 'strong' | 'mfp' | 'apple-health'; at: number; fileName: string; counts: Record<string, number>; ids: Record<string, string[]> }
+/** A full copy of the user's data kept on this device (daily, before updates, or on request). */
+export interface BackupSnapshot { id: string; at: number; kind: 'daily' | 'pre-update' | 'manual'; appVersion: string; dbVersion: number; counts: Record<string, number>; bytes: number; data: string }
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; text: string; at: number; tools?: string[]; actions?: import('../services/coachActions').ProposedAction[] }
 
 /** Tables that sync to the account. Photos and media stay on the device (large files, and private). */
@@ -109,6 +111,8 @@ export class FitDB extends Dexie {
   media!: Table<ExerciseMedia, string>
   imports!: Table<ImportBatch, string>
   syncq!: Table<{ t: string; k: string; at: number }, [string, string]>
+  syncmeta!: Table<{ t: string; k: string; at: string }, [string, string]>
+  backups!: Table<BackupSnapshot, string>
 
   constructor(name = 'fitness-app') {
     super(name)
@@ -147,6 +151,9 @@ export class FitDB extends Dexie {
     })
     // v3 (phase 3): additive only. Queue of changed rows waiting to upload to the user's account.
     this.version(3).stores({ syncq: '[t+k], at' })
+    // v4 (phase 4): additive only. The server version each synced row was last seen at (so an upload can be
+    // refused instead of overwriting a newer change from another device), and on-device backup snapshots.
+    this.version(4).stores({ syncmeta: '[t+k]', backups: 'id, at, kind' })
     this.use(changeTracker)
   }
 }

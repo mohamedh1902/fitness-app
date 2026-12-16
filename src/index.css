@@ -503,3 +503,4 @@ button:disabled > .hapsw { pointer-events: none; }
 .fig3d-bar .seg { flex: 1; min-width: 150px; }
 .figure-hero { position: relative; }
 .fig3d-open { position: absolute; right: 10px; bottom: 10px; }
+.clash{padding:10px 0;border-top:1px solid var(--line)}

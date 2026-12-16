@@ -87,6 +87,50 @@ await step('wrong password gives a clear error', async () => {
   await p2.getByText(/Good (morning|afternoon|evening), Jo/).waitFor()
   await p2.context().close()
 })
+await step('two devices change the same thing: the older-based change is kept for review, not lost', async () => {
+  const p2 = await mk(); mockSupabase(p2, { state: server.state })
+  await p2.goto(URL)
+  await p2.getByLabel('Email').fill('jo@example.com'); await p2.getByLabel('Password', { exact: true }).fill('Lifting2026')
+  await p2.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await p2.getByText(/Good (morning|afternoon|evening), Jo/).waitFor()
+  const rename = async (pg, name) => {
+    await pg.goto(URL + '#/profile/settings')
+    const f = pg.getByLabel('Name', { exact: true }); await f.fill(name); await f.blur()
+    await pg.waitForTimeout(400)
+    await pg.goto(URL + '#/profile/account')
+    await pg.getByRole('button', { name: 'Sync now' }).click()
+    await pg.getByText('Up to date').waitFor()
+  }
+  const serverName = () => server.records.find(r => r.tbl === 'profile' && r.id === 'me')?.data?.name
+  await rename(page, 'Jo A')
+  if (serverName() !== 'Jo A') throw new Error('A not uploaded: ' + serverName())
+  await rename(p2, 'Jo B') // B never saw "Jo A": its change must not overwrite it
+  if (serverName() !== 'Jo A') throw new Error('newer data overwritten: ' + serverName())
+  if ((server.state.conflicts ?? []).length !== 1) throw new Error('conflict not kept')
+  const card = p2.getByLabel('Sync clashes')
+  await card.getByText('Profile: Jo B').waitFor()
+  await p2.screenshot({ path: '/tmp/shots-auth/clash.png' })
+  await card.getByRole('button', { name: 'Use this version' }).click()
+  await p2.getByText('That version is back and synced').waitFor()
+  if (serverName() !== 'Jo B') throw new Error('restore not uploaded: ' + serverName())
+  if ((server.state.conflicts ?? []).length) throw new Error('conflict not cleared')
+  // A picks up B's restored version on its next sync
+  await page.getByRole('button', { name: 'Sync now' }).click(); await page.getByText('Up to date').waitFor()
+  await page.goto(URL + '#/'); await page.getByText(/Good (morning|afternoon|evening), Jo B/).waitFor()
+  await p2.context().close()
+})
+await step('a server without the clash update still syncs (old behaviour)', async () => {
+  server.state.legacy = true
+  try {
+    await page.goto(URL + '#/profile/settings')
+    const f = page.getByLabel('Name', { exact: true }); await f.fill('Jo L'); await f.blur(); await page.waitForTimeout(400)
+    await page.goto(URL + '#/profile/account')
+    await page.getByRole('button', { name: 'Sync now' }).click(); await page.getByText('Up to date').waitFor()
+    if (server.records.find(r => r.tbl === 'profile').data.name !== 'Jo L') throw new Error('not uploaded')
+    const f2 = async () => { await page.goto(URL + '#/profile/settings'); const g = page.getByLabel('Name', { exact: true }); await g.fill('Jo B'); await g.blur(); await page.waitForTimeout(400) }
+    await f2()
+  } finally { server.state.legacy = false }
+})
 await step('another account cannot read Jo\'s rows', async () => {
   const p3 = await mk(); mockSupabase(p3, { state: server.state, confirmEmail: false })
   await p3.goto(URL)
@@ -141,7 +185,7 @@ await step('another account on the same device: old data removed, then restored 
   await page.getByRole('button', { name: 'Remove it and continue' }).click()
   await page.getByLabel('What should we call you? (optional)').waitFor()
   const left = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('fitness-app'); q.onsuccess = () => { const t = q.result.transaction('profile').objectStore('profile').getAll(); t.onsuccess = () => r(t.result) } }))
-  if (left.some(p => p.name === 'Jo')) throw new Error("Jo's profile still on device")
+  if (left.some(p => String(p.name ?? '').startsWith('Jo'))) throw new Error("Jo's profile still on device")
   // Jo comes back: Sam's (empty) device data is cleared and Jo's account downloads
   await page.evaluate(() => { localStorage.removeItem('auth-session'); location.reload() })
   await page.getByLabel('Email').fill('jo@example.com'); await page.getByLabel('Password', { exact: true }).fill('Deadlift2027')
@@ -157,7 +201,7 @@ await step('delete account removes server data and signs out', async () => {
   await page.getByLabel('Type DELETE to confirm').fill('DELETE')
   await page.getByRole('button', { name: 'Delete my account' }).click()
   await page.getByRole('heading', { name: 'Welcome back' }).waitFor()
-  if (server.records.some(r => r.data?.name === 'Jo')) throw new Error('rows remain')
+  if (server.records.some(r => String(r.data?.name ?? '').startsWith('Jo'))) throw new Error('rows remain')
   if (server.users.has('jo@example.com')) throw new Error('user remains')
 })
 console.log(results.join('\n')); console.log('errors:', errs)
