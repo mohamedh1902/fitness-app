@@ -113,7 +113,8 @@ export interface Scored<T> { item: T; score: number }
  * Score a food (name + brand) for a parsed query. 0 = not a match. Every core word must match (one may be
  * missing in queries of 3+ words, at a cost). Preparation and brand adjust the order.
  */
-const DISHES = new Set(['stock', 'cube', 'cubes', 'pie', 'pies', 'soup', 'sandwich', 'sandwiches', 'wrap', 'crisps', 'crisp', 'flavour', 'flavoured', 'seasoning', 'sauce', 'gravy', 'noodle', 'noodles', 'pizza', 'nugget', 'nuggets', 'kiev', 'curry', 'korma', 'tikka', 'masala', 'stew', 'casserole', 'salad', 'pasty', 'pastie', 'sausage', 'sausages', 'burger', 'burgers', 'dippers', 'bites', 'spread', 'paste', 'pate', 'dog', 'cat', 'baby', 'infant', 'formula', 'meal', 'ready', 'dinner', 'lasagne', 'risotto', 'paella', 'pudding', 'cake', 'biscuit', 'biscuits', 'bar', 'bars', 'drink', 'shake', 'smoothie', 'juice', 'split', 'nog', 'substitute', 'dressing', 'dip', 'mix', 'powder'])
+const DISHES = new Set(['stock', 'cube', 'cubes', 'pie', 'pies', 'soup', 'sandwich', 'sandwiches', 'wrap', 'crisps', 'crisp', 'flavour', 'flavoured', 'seasoning', 'sauce', 'gravy', 'noodle', 'noodles', 'pizza', 'nugget', 'nuggets', 'kiev', 'curry', 'korma', 'tikka', 'masala', 'stew', 'casserole', 'salad', 'pasty', 'pastie', 'sausage', 'sausages', 'burger', 'burgers', 'dippers', 'bites', 'spread', 'paste', 'pate', 'dog', 'cat', 'baby', 'infant', 'formula', 'meal', 'ready', 'dinner', 'lasagne', 'risotto', 'paella', 'pudding', 'cake', 'biscuit', 'biscuits', 'bar', 'bars', 'drink', 'shake', 'smoothie', 'juice', 'split', 'nog', 'substitute', 'dressing', 'dip', 'mix', 'powder', 'loaf', 'loaves', 'muffin', 'muffins', 'cookie', 'cookies', 'chips', 'nectar', 'lunchbox'])
+const SUBSTITUTE = new Set(['isnt', 'plant', 'vegan', 'vegetarian', 'meatless', 'meatfree', 'quorn', 'imitation'])
 const OFFCUTS = new Set(['giblet', 'giblets', 'liver', 'gizzard', 'gizzards', 'heart', 'neck', 'feet', 'separable', 'back', 'backs', 'kidney', 'tongue', 'tripe', 'mechanically', 'ground'])
 
 export function scoreFood(p: ParsedQuery, name: string, brand?: string): number {
@@ -145,7 +146,7 @@ export function scoreFood(p: ParsedQuery, name: string, brand?: string): number 
     if (g && docGroups.has(g)) score += 6
     if (g && docGroups.size && !docGroups.has(g)) score -= 25
   }
-  if (p.brand.length) score += p.brand.some(b => brandWords.includes(b) || doc.includes(b)) ? 20 : -5
+  if (p.brand.length) score += p.brand.some(b => brandWords.includes(b) || brandWords.includes(singular(b)) || doc.includes(b) || doc.includes(singular(b))) ? 20 : -5
   // "Egg nog", "Banana split", "Apple sauce": the first part names a different dish than the query asked for
   const lead = words(name.split(',')[0])
   if (generic && lead.length > 1 && lead.some(w => !p.core.some(q => wordScore(q, [w], w) > 0) && !p.prep.includes(w))) score -= 8
@@ -154,10 +155,14 @@ export function scoreFood(p: ParsedQuery, name: string, brand?: string): number 
   // a different product that merely contains the food ("chicken stock cubes", "chicken pie") ranks below the food
   for (const w of doc) if (DISHES.has(w) && !p.core.some(q => q === w || singular(q) === singular(w))) { score -= 20; break }
   // offal and by-products only when asked for
-  if (doc.some(w => OFFCUTS.has(w) && !p.core.includes(w)) || (/\bskin\b/.test(docText) && !/\b(with|without|in) skin\b/.test(docText) && !p.core.includes('skin'))) score -= 10
+  if (doc.some(w => OFFCUTS.has(w) && !p.core.includes(w)) || (/\bskin\b/.test(docText) && !/\b(with|without|in) skin\b|\bskin not eaten\b|\bskin eaten\b/.test(docText) && !p.core.includes('skin'))) score -= 10
+  // meat-free copies ("No Chicken Breasts", "This Isn't Chicken") only when asked for
+  if ((doc.some(w => SUBSTITUTE.has(w)) || /\bmeat free\b/.test(docText) || (' ' + docText).includes(` no ${p.core[0]}`)) && !p.core.some(q => SUBSTITUTE.has(q))) score -= 15
   if (!p.prep.length && doc.includes('whole') && !p.core.includes('white') && !p.core.includes('yolk')) score += 2
   // shorter names are more likely to be the plain food
-  score -= Math.max(0, doc.length - p.core.length - 2) * 1.5
+  // (generic reference names describe the food at length - "Chicken breast, baked, broiled, or roasted, skin not
+  // eaten" - so their extra words count for less)
+  score -= Math.max(0, doc.length - p.core.length - 2) * (generic ? 0.5 : 1.5)
   return Math.max(1, score)
 }
 

@@ -37,6 +37,8 @@ await step('"100g cooked basmati rice" presets 100 g and logs it', async () => {
   const gen = sheet().locator('.section-title', { hasText: /^Foods/ }).locator('xpath=following-sibling::div[1]')
   await gen.waitFor()
   const first = gen.locator('.food-row').first()
+  // results follow the typing a moment later (deferred while busy): wait for them to catch up
+  await first.locator('.title', { hasText: /rice/i }).waitFor().catch(() => {})
   const name = await first.locator('.title').innerText()
   if (!/rice/i.test(name) || !/basmati/i.test(name)) throw new Error('top: ' + name)
   await first.click()
@@ -51,6 +53,7 @@ await step('word order and typos: "yoghurt greek low fat", "brocoli"', async () 
     await search(q)
     const gen = sheet().locator('.section-title', { hasText: /^Foods|Your foods/ }).first().locator('xpath=following-sibling::div[1]')
     await gen.waitFor()
+    await gen.locator('.title').first().filter({ hasText: re }).waitFor().catch(() => {})
     const top = await gen.locator('.title').first().innerText()
     if (!re.test(top)) throw new Error(`${q} → ${top}`)
   }

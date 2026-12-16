@@ -1,0 +1,56 @@
+{
+ "built": "2026-12-16",
+ "counts": {
+  "bundledGeneric": 6670,
+  "bundledCofid": 1359,
+  "bundledSr": 5311,
+  "addedGeneric": 8267,
+  "branded": 144162,
+  "total": 159099
+ },
+ "sources": {
+  "USDA SR Legacy": {
+   "added": 2716,
+   "duplicates": 4537,
+   "portionsForBundled": 4446,
+   "rejected": {
+    "baby or regional food": 510,
+    "energy does not match macros": 22,
+    "energy over 900 kcal": 8
+   }
+  },
+  "USDA Foundation": {
+   "added": 267,
+   "duplicates": 107,
+   "portionsForBundled": 6,
+   "rejected": {
+    "no energy": 50
+   }
+  },
+  "USDA FNDDS": {
+   "added": 5284,
+   "duplicates": 140,
+   "portionsForBundled": 30,
+   "rejected": {
+    "no energy": 1,
+    "energy does not match macros": 6,
+    "energy over 900 kcal": 1
+   }
+  },
+  "Open Food Facts (UK)": {
+   "lines": 4968751,
+   "inCountry": 202942,
+   "noName": 19503,
+   "noNutrition": 29984,
+   "rejected": 4384,
+   "duplicates": 4614,
+   "kept": 144457,
+   "rejected: energy does not match macros": 4031,
+   "rejected: over 100 g": 49,
+   "rejected: macros over 100 g": 147,
+   "rejected: energy over 900 kcal": 157,
+   "foreignName": 295,
+   "added": 144162
+  }
+ }
+}

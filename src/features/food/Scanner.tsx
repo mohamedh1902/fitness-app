@@ -3,6 +3,7 @@ import { Camera, Flashlight, FlashlightOff, Loader2, RefreshCw } from 'lucide-re
 import { db } from '../../db/db'
 import type { FoodItem } from '../../core/types'
 import { lookupBarcode } from '../../services/openFoodFacts'
+import { findBarcode, loadFullFoodDb } from '../../data/foodDb'
 import { Sheet, haptic } from '../../ui/kit'
 import { useApp } from '../../app/ctx'
 
@@ -25,6 +26,16 @@ const PERMISSION_HELP = isIOS
   : 'In Chrome: tap the icon left of the address → Permissions → Camera → Allow, then try again. Or Android Settings → Apps → Chrome → Permissions → Camera.'
 
 interface Detector { detect(src: CanvasImageSource): Promise<{ rawValue: string }[]> }
+
+/** A UK product bundled with the app (Open Food Facts data, works offline), without its search bookkeeping. */
+async function bundledBarcode(code: string): Promise<FoodItem | null> {
+  try {
+    const hit = findBarcode(await loadFullFoodDb(), code)
+    if (!hit) return null
+    const { db: _db, ...food } = hit
+    return food
+  } catch { return null }
+}
 
 export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void; onFound: (f: FoodItem) => void; onMissing: (code: string) => void }) {
   const { toast } = useApp()
@@ -50,9 +61,13 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
     try {
       const local = await db.foods.where('barcode').equals(code).first()
       if (local && local.source === 'custom') return onFound(local)
-      const f = await lookupBarcode(code)
+      // online first (newest label); the UK products bundled with the app answer when offline or not found
+      let f: FoodItem | null = null, failure: unknown = null
+      try { f = (await lookupBarcode(code)) ?? null } catch (e) { failure = e }
+      if (!f) f = await bundledBarcode(code)
       if (f) onFound(local ? { ...f, id: local.id, favourite: local.favourite } : f)
       else if (local) onFound(local)
+      else if (failure) throw failure
       else onMissing(code)
     } catch (e) {
       handled.current = false
