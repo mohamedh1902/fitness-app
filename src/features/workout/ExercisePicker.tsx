@@ -1,3 +1,6 @@
+import { useApp } from '../../app/ctx'
+import { Figure } from '../../ui/figure/Figure'
+import { patternFor } from '../../ui/figure/patterns'
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Plus, Search, Star } from 'lucide-react'
@@ -7,6 +10,7 @@ import { EQUIPMENT_LABEL, MUSCLE_LABEL } from '../../data/exercises'
 import { Chips, Field, NumInput, Sheet } from '../../ui/kit'
 
 export function ExercisePicker({ onPick, onClose, title = 'Add exercise', multi }: { onPick: (ids: string[]) => void; onClose: () => void; title?: string; multi?: boolean }) {
+  const showImg = useApp().prefs.workout.showImages
   const [q, setQ] = useState('')
   const [muscle, setMuscle] = useState<'all' | Muscle | 'fav'>('all')
   const [eq, setEq] = useState<'all' | Equipment>('all')
@@ -28,6 +32,7 @@ export function ExercisePicker({ onPick, onClose, title = 'Add exercise', multi 
         {list.map(e => (
           <button key={e.id} className="li" aria-pressed={sel.includes(e.id)} style={sel.includes(e.id) ? { background: 'var(--accent-soft)' } : undefined}
             onClick={() => (multi ? setSel(s => (s.includes(e.id) ? s.filter(x => x !== e.id) : [...s, e.id])) : onPick([e.id]))}>
+            {showImg && <ExerciseThumb ex={e} />}
             <span className="main"><span className="title">{e.name}{e.favourite && <Star size={12} fill="currentColor" style={{ marginLeft: 6, color: 'var(--carbs)' }} />}</span><span className="meta">{e.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[e.equipment]}{e.custom ? ' · custom' : ''}</span></span>
           </button>
         ))}
@@ -61,4 +66,10 @@ export function CustomExerciseSheet({ seedName, existing, onClose, onSaved }: { 
       <button className="btn primary block" disabled={!e.name?.trim() || !e.primary!.length} onClick={save}>Save exercise</button>
     </Sheet>
   )
+}
+
+/** Small still of the movement (end position), or a blank tile when there's no illustration. */
+export function ExerciseThumb({ ex }: { ex: Exercise }) {
+  const p = patternFor(ex)
+  return <span className="figure-thumb" aria-hidden>{p ? <Figure id={p} size={52} still="end" label="" animate={false} fit /> : null}</span>
 }

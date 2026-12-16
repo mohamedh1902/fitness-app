@@ -11,7 +11,7 @@ import { addDays } from '../../core/dates'
 import type { Exercise, LoggedSet, SessionExercise, SetType, WorkoutSession } from '../../core/types'
 import { fmtLoad, loadUnitLabel, toKgFromLoad } from '../../core/units'
 import { Confirm, Empty, Field, NumInput, Sheet, haptic } from '../../ui/kit'
-import { ExercisePicker } from './ExercisePicker'
+import { ExerciseThumb, ExercisePicker } from './ExercisePicker'
 
 const TYPE_LABEL: Record<SetType, string> = { warmup: 'W', working: '', drop: 'D', failure: 'F' }
 const TYPE_ORDER: SetType[] = ['working', 'warmup', 'drop', 'failure']
@@ -140,7 +140,7 @@ function Session({ initial }: { initial: WorkoutSession }) {
         return (
           <section key={e.key} className="card" aria-label={ex?.name} style={{ opacity: e.skipped ? 0.5 : 1, borderLeft: grouped ? '4px solid var(--accent)' : undefined }}>
             <div className="cardhead">
-              <button style={{ background: 'none', border: 0, padding: 0, textAlign: 'left' }} onClick={() => nav(`/workout/exercise/${e.exerciseId}`)}><h3 style={{ color: 'var(--accent)' }}>{ex?.name ?? 'Unknown exercise'}</h3></button>
+              <button className="row" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', gap: 10 }} onClick={() => nav(`/workout/exercise/${e.exerciseId}`)} aria-label={`${ex?.name ?? 'Exercise'}: technique and history`}>{wp.showImages && ex && <ExerciseThumb ex={ex} />}<h3 style={{ color: 'var(--accent)' }}>{ex?.name ?? 'Unknown exercise'}</h3></button>
               <div className="row" style={{ gap: 0 }}>
                 {grouped && <span className="tag accent">Superset {e.group}</span>}
                 <button className="iconbtn" aria-label={`${ex?.name} options`} onClick={() => setMenu(ei)}><MoreHorizontal size={20} /></button>

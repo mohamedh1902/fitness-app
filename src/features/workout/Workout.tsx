@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { BookOpen, CalendarRange, ChevronDown, ChevronLeft, ChevronUp, Copy, Dumbbell, History, Link2, Pencil, Play, Plus, Star, Trash2, Trophy } from 'lucide-react'
+import { BookOpen, CalendarRange, ChevronDown, ChevronLeft, ChevronUp, Copy, Dumbbell, History, Link2, Pencil, Play, Plus, Trash2, Trophy } from 'lucide-react'
 import { useApp } from '../../app/ctx'
+import { Figure } from '../../ui/figure/Figure'
+import { PATTERNS } from '../../ui/figure/patterns'
 import { db, uid } from '../../db/db'
 import { deleteSession, duplicateTemplate, startWorkout } from '../../db/repo'
 import { addDays, formatDay, startOfWeek, weekday } from '../../core/dates'
-import { detectPrs, e1rmHistory, exerciseRecords, sessionStats, trainingInsights, weeklyVolumeSeries, muscleSets } from '../../core/workout'
+import { detectPrs, sessionStats, trainingInsights, weeklyVolumeSeries, muscleSets } from '../../core/workout'
 import type { Exercise, Programme, SetType, TemplateExercise, WorkoutSession, WorkoutTemplate } from '../../core/types'
-import { EQUIPMENT_LABEL, MUSCLE_LABEL } from '../../data/exercises'
+import { MUSCLE_LABEL } from '../../data/exercises'
 import { fmtLoad, loadUnitLabel } from '../../core/units'
 import { Chart } from '../../ui/charts'
-import { Confirm, Empty, Field, NumInput, Sheet, haptic } from '../../ui/kit'
-import { CustomExerciseSheet, ExercisePicker } from './ExercisePicker'
+import { Confirm, Empty, Field, NumInput, Seg, Sheet, haptic } from '../../ui/kit'
+import { ExercisePicker } from './ExercisePicker'
 import LiveWorkout from './LiveWorkout'
+import ExerciseDetail from './ExerciseDetail'
 
 export default function Workout() {
   return (
@@ -24,6 +27,7 @@ export default function Workout() {
       <Route path="library" element={<Library />} />
       <Route path="exercise/:id" element={<ExerciseDetail />} />
       <Route path="history" element={<HistoryList />} />
+      <Route path="figures" element={<FigureGallery />} />
       <Route path="session/:id" element={<SessionDetail />} />
       <Route path="session/:id/edit" element={<LiveWorkout />} />
     </Routes>
@@ -32,6 +36,17 @@ export default function Workout() {
 
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const ORDER = [1, 2, 3, 4, 5, 6, 0]
+
+function FigureGallery() {
+  // QA view of every movement illustration (not linked from the menus)
+  const [still, setStill] = useState<'start' | 'end' | undefined>('start')
+  return (
+    <div className="page">
+      <header className="pagehead"><h2>Movement illustrations</h2><Seg value={still ?? 'anim'} onChange={v => setStill(v === 'anim' ? undefined : v)} options={[{ value: 'start', label: 'Start' }, { value: 'end', label: 'End' }, { value: 'anim', label: 'Animate' }]} /></header>
+      <div className="gallery">{Object.keys(PATTERNS).map(k => <figure key={k}><Figure key={k + (still ?? 'a')} id={k} size={104} label={k} still={still} animate={!still} /><figcaption className="tiny">{k}</figcaption></figure>)}</div>
+    </div>
+  )
+}
 
 function useLib() { return useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), [], new Map<string, Exercise>()) }
 
@@ -231,42 +246,6 @@ function Library() {
   const nav = useNavigate()
   const [picking] = useState(true)
   return picking ? <ExercisePicker title="Exercise library" onClose={() => nav('/workout')} onPick={([id]) => nav(`/workout/exercise/${id}`)} /> : null
-}
-
-function ExerciseDetail() {
-  const { id } = useParams()
-  const nav = useNavigate()
-  const { profile } = useApp()
-  const ex = useLiveQuery(() => db.exercises.get(id!), [id])
-  const sessions = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
-  const alts = useLiveQuery(async () => (ex ? (await db.exercises.bulkGet(ex.alternatives)).filter(Boolean) as Exercise[] : []), [ex], [])
-  const [edit, setEdit] = useState(false)
-  if (!ex) return null
-  const rec = exerciseRecords(ex.id, sessions)
-  const hist = e1rmHistory(ex.id, sessions)
-  const wu = profile.units.weight
-  const done = sessions.filter(s => s.exercises.some(e => e.exerciseId === ex.id)).sort((a, b) => b.startedAt - a.startedAt)
-  return (
-    <div className="page">
-      <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav(-1)}><ChevronLeft /></button><h2 className="grow">{ex.name}</h2>
-        <button className="iconbtn" aria-label={ex.favourite ? 'Unfavourite' : 'Favourite'} aria-pressed={!!ex.favourite} onClick={() => db.exercises.update(ex.id, { favourite: !ex.favourite })}><Star size={20} fill={ex.favourite ? 'var(--carbs)' : 'none'} color={ex.favourite ? 'var(--carbs)' : 'currentColor'} /></button>
-        {ex.custom && <button className="iconbtn" aria-label="Edit exercise" onClick={() => setEdit(true)}><Pencil size={18} /></button>}
-      </header>
-      <div className="row wrap">{ex.primary.map(m => <span key={m} className="tag accent">{MUSCLE_LABEL[m]}</span>)}{ex.secondary.map(m => <span key={m} className="tag">{MUSCLE_LABEL[m]}</span>)}<span className="tag">{EQUIPMENT_LABEL[ex.equipment]}</span><span className="tag">{ex.category}</span></div>
-      {rec.heaviest && <div className="grid3 card center">
-        <div><div className="mid num">{fmtLoad(rec.heaviest.kg, wu)}</div><div className="tiny muted">heaviest ({loadUnitLabel(wu)})</div></div>
-        <div><div className="mid num">{rec.bestE1rm?.e1rm ? fmtLoad(Math.round(rec.bestE1rm.e1rm * 10) / 10, wu) : '—'}</div><div className="tiny muted">best est. 1RM</div></div>
-        <div><div className="mid num">{rec.mostReps?.reps ?? '—'}</div><div className="tiny muted">most reps</div></div>
-      </div>}
-      {hist.length > 1 && <div className="card"><span className="label small muted">Estimated 1RM over time</span><Chart ariaLabel={`${ex.name} estimated one rep max over time`} series={[{ name: 'e1RM', color: 'var(--accent)', points: hist.map((h, i) => ({ x: i, y: h.e1rm || undefined })) }, { name: 'Top set', color: 'var(--ink3)', kind: 'dots', points: hist.map((h, i) => ({ x: i, y: h.topKg || undefined })) }]} xLabel={i => formatDay(hist[i].date, { day: 'numeric', month: 'short' })} yFmt={v => fmtLoad(Math.round(v), wu)} /><p className="tiny faint">Estimated 1RM uses the Epley formula on sets of 12 reps or fewer; it's an estimate, not a tested max.</p></div>}
-      {ex.instructions.filter(Boolean).length > 0 && <div className="card"><h3>How to</h3><ol style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 4 }}>{ex.instructions.filter(Boolean).map(s => <li key={s}>{s}</li>)}</ol></div>}
-      {ex.mistakes.filter(Boolean).length > 0 && <div className="card"><h3>Common mistakes</h3><ul style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 4 }}>{ex.mistakes.filter(Boolean).map(s => <li key={s}>{s}</li>)}</ul></div>}
-      {alts.length > 0 && <><div className="section-title">Alternatives</div><div className="list">{alts.map(a => <button key={a.id} className="li" onClick={() => nav(`/workout/exercise/${a.id}`)}><span className="main"><span className="title">{a.name}</span><span className="meta">{EQUIPMENT_LABEL[a.equipment]}</span></span></button>)}</div></>}
-      <p className="tiny faint">Demonstration videos aren't bundled yet; the library is built to take an image or video per exercise.</p>
-      {done.length > 0 && <><div className="section-title">History</div><div className="list">{done.slice(0, 20).map(s => <button key={s.id} className="li" onClick={() => nav(`/workout/session/${s.id}`)}><span className="main"><span className="title">{formatDay(s.date)}</span><span className="meta num">{s.exercises.filter(e => e.exerciseId === ex.id).flatMap(e => e.sets.filter(x => x.done && x.type !== 'warmup')).map(x => `${fmtLoad(x.kg, wu)}×${x.reps}`).join(', ')}</span></span></button>)}</div></>}
-      {edit && <CustomExerciseSheet existing={ex} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
-    </div>
-  )
 }
 
 function HistoryList() {

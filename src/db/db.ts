@@ -7,6 +7,21 @@ import type {
 
 export interface DayStatus { date: string; excluded: boolean } // days excluded from expenditure maths
 export interface UndoRecord { id?: number; at: number; label: string; table: string; rows: unknown[]; op: 'delete' | 'update' | 'add' }
+/** A photo or video attached to an exercise by the user. Licence and author are kept for anything not their own. */
+export interface ExerciseMedia {
+  id: string
+  exerciseId: string
+  kind: 'image' | 'video' | 'link'
+  url?: string // remote media (must be licensed for this use)
+  blob?: Blob // the user's own photo or clip, stored on this device
+  title?: string
+  licence: string // e.g. 'Own photo', 'CC BY-SA 4.0'
+  author?: string
+  sourceUrl?: string
+  addedAt: number
+}
+/** One completed import (Strong, MyFitnessPal...): lets the user see and undo exactly what it added. */
+export interface ImportBatch { id: string; source: 'strong' | 'mfp'; at: number; fileName: string; counts: Record<string, number>; ids: Record<string, string[]> }
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; text: string; at: number; tools?: string[] }
 
 export class FitDB extends Dexie {
@@ -36,6 +51,8 @@ export class FitDB extends Dexie {
   dayStatus!: Table<DayStatus, string>
   undo!: Table<UndoRecord, number>
   chat!: Table<ChatMessage, string>
+  media!: Table<ExerciseMedia, string>
+  imports!: Table<ImportBatch, string>
 
   constructor(name = 'fitness-app') {
     super(name)
@@ -66,6 +83,11 @@ export class FitDB extends Dexie {
       dayStatus: 'date',
       undo: '++id, at',
       chat: 'id, at',
+    })
+    // v2 (phase 2): additive only. New tables for exercise media and import history; nothing existing changes.
+    this.version(2).stores({
+      media: 'id, exerciseId, addedAt',
+      imports: 'id, source, at',
     })
   }
 }

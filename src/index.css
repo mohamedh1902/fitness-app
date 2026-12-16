@@ -325,3 +325,29 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .live-compact .setrow input, .live-compact .setrow .prev { min-height: 34px !important; }
 .live-compact .check { width: 36px; height: 36px; }
 .live-compact .card { gap: 8px; }
+/* Exercise illustrations */
+.figure { position: relative; display: inline-block; }
+.figure svg { display: block; width: 100%; height: auto; }
+.fg-limb { stroke: var(--fig, var(--ink2)); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.fg-limb.far { stroke: var(--fig-far, var(--ink3)); opacity: .55; }
+.fg-limb.torso { stroke: var(--fig, var(--ink2)); }
+.fg-head { fill: var(--fig, var(--ink2)); }
+.fg-ground { stroke: var(--line2); stroke-width: 2; stroke-linecap: round; }
+.fg-prop-pad { stroke: var(--line2); stroke-width: 8; stroke-linecap: round; fill: none; }
+.fg-prop-line { stroke: var(--ink3); stroke-width: 2.5; fill: none; stroke-linecap: round; }
+.fg-prop-line.thick { stroke-width: 4; }
+.fg-prop-fill { fill: var(--line2); }
+.fg-plate { fill: var(--accent); stroke: var(--card); stroke-width: 1.5; }
+.fg-hub { fill: var(--card); }
+.fg-cable { stroke: var(--ink3); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.figure-play { position: absolute; right: 4px; bottom: 4px; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink2); display: grid; place-items: center; }
+.figure-hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; align-items: center; }
+.figure-thumb { width: 52px; height: 52px; border-radius: 12px; background: var(--card2); flex: 0 0 52px; display: grid; place-items: center; overflow: hidden; }
+.mm { display: flex; gap: 4px; justify-content: center; }
+.mm-view { margin: 0; display: grid; justify-items: center; gap: 2px; }
+.mm-body { fill: var(--card2); stroke: var(--line2); stroke-width: 1; }
+.mm-off { fill: transparent; }
+.mm-primary { fill: var(--accent); }
+.mm-secondary { fill: var(--accent); opacity: .38; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.gallery figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; text-align: center; }
