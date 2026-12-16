@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '../db/db'
 import { ChevronLeft } from 'lucide-react'
 import { useApp } from '../app/ctx'
 import { addWeight, saveProfile } from '../db/repo'
 import { ageFrom } from '../core/dates'
 import { bmr, calorieTarget, clampRate, defaultRate, initialTdee, macroTargets } from '../core/energy'
-import type { DietPreset, GoalType, Profile, Sex } from '../core/types'
+import type { Baseline, DietPreset, GoalType, Profile, Sex } from '../core/types'
 import { fmtWeight, type UnitPrefs } from '../core/units'
 import { Chips, Field, NumInput, Seg, haptic } from '../ui/kit'
 import { HeightInput, WeightInput } from '../ui/inputs'
@@ -12,11 +14,19 @@ import { HeightInput, WeightInput } from '../ui/inputs'
 const STEPS = ['welcome', 'units', 'you', 'weight', 'activity', 'goal', 'diet', 'summary'] as const
 const DIETS = ['Vegetarian', 'Vegan', 'Pescatarian', 'Halal', 'Kosher', 'Gluten-free', 'Dairy-free', 'Nut allergy']
 
-export function Onboarding() {
+/**
+ * First-run setup, and (mode 'update') re-entering your details later: everything is pre-filled, targets are
+ * worked out again from scratch, and saving records a new baseline. Past logs, weigh-ins and check-ins stay
+ * exactly as they were; the old target is kept in the baseline record.
+ */
+export function Onboarding({ mode = 'setup', onDone }: { mode?: 'setup' | 'update'; onDone?: () => void }) {
   const { profile, today } = useApp()
+  const update = mode === 'update'
   const [i, setI] = useState(0)
-  const [p, setP] = useState<Profile>(profile)
+  const [p, setP] = useState<Profile>(() => (update ? { ...profile, calorieTarget: undefined } : profile))
   const [weightKg, setWeightKg] = useState<number>()
+  const latest = useLiveQuery(async () => (update ? await db.weights.orderBy('date').last() : undefined), [update])
+  useEffect(() => { if (latest && weightKg == null) setWeightKg(latest.kg) }, [latest, weightKg])
   const [err, setErr] = useState('')
   const set = (patch: Partial<Profile>) => setP(x => ({ ...x, ...patch }))
   const step = STEPS[i]
@@ -39,6 +49,14 @@ export function Onboarding() {
     setI(x => Math.min(STEPS.length - 1, x + 1))
   }
   const finish = async () => {
+    if (update) {
+      const baseline: Baseline = { at: Date.now(), date: today, weightKg, bodyFatPct: p.bodyFatPct, bmr: b ? Math.round(b.value) : undefined, tdee, previousTarget: profile.calorieTarget, calorieTarget: target, protein: macros?.protein, carbs: macros?.carbs, fat: macros?.fat }
+      await saveProfile({ ...p, calorieTarget: target ?? profile.calorieTarget, onboarded: true, baselines: [...(profile.baselines ?? []), baseline] })
+      // a weigh-in only if it's new information (not the latest one shown back unchanged)
+      if (weightKg && (!latest || Math.abs(latest.kg - weightKg) >= 0.05)) await addWeight(weightKg, today)
+      onDone?.()
+      return
+    }
     await saveProfile({ ...p, calorieTarget: target, onboarded: true })
     if (weightKg) await addWeight(weightKg, today)
   }
@@ -52,12 +70,20 @@ export function Onboarding() {
     <div className="app" style={{ paddingBottom: 24 }}>
       <div className="page" style={{ minHeight: '100dvh', alignContent: 'start' }}>
         <div className="row between">
-          {i > 0 ? <button className="iconbtn" aria-label="Back" onClick={() => setI(i - 1)}><ChevronLeft /></button> : <span style={{ width: 44 }} />}
+          {i > 0 ? <button className="iconbtn" aria-label="Back" onClick={() => setI(i - 1)}><ChevronLeft /></button> : update ? <button className="iconbtn" aria-label="Cancel" onClick={onDone}><ChevronLeft /></button> : <span style={{ width: 44 }} />}
           <div className="dots" aria-label={`Step ${i + 1} of ${STEPS.length}`}>{STEPS.map((s, k) => <i key={s} className={k === i ? 'on' : ''} />)}</div>
           <span style={{ width: 44 }} />
         </div>
 
-        {step === 'welcome' && <>
+        {step === 'welcome' && update && <>
+          <div style={{ padding: '32px 0 8px' }}>
+            <h1 style={{ fontSize: 34 }}>Update your details</h1>
+            <p className="muted" style={{ marginTop: 12 }}>Check each answer (they're filled in from before) and add anything missing. Your targets are then worked out again, and you choose whether to use them.</p>
+          </div>
+          <div className="note">This sets a new starting point. Your food diary, weigh-ins, workouts and past check-ins are kept exactly as they are.</div>
+          <Field label="Name (optional)"><input className="input" value={p.name ?? ''} onChange={e => set({ name: e.target.value })} autoComplete="given-name" /></Field>
+        </>}
+        {step === 'welcome' && !update && <>
           <div style={{ padding: '32px 0 8px' }}>
             <h1 style={{ fontSize: 38 }}>Food, training and recovery. One place.</h1>
             <p className="muted" style={{ marginTop: 12 }}>A few questions to set your starting targets. Everything is editable later, and the targets learn from your real data over the first few weeks.</p>
@@ -129,7 +155,8 @@ export function Onboarding() {
         </>}
 
         {step === 'summary' && <>
-          <h1>Your starting plan</h1>
+          <h1>{update ? 'Your new plan' : 'Your starting plan'}</h1>
+          {update && profile.calorieTarget != null && <p className="small muted">Your current target is {profile.calorieTarget.toLocaleString('en-GB')} kcal. It only changes when you press Use this plan.</p>}
           {!canCompute ? <p className="note warn">Add your height, date of birth and current weight to personalise your targets. Until then a placeholder of 2,000 kcal is used.</p> : <>
             <div className="card">
               <dl className="kv">
@@ -154,8 +181,9 @@ export function Onboarding() {
         {err && <p className="err" role="alert">{err}</p>}
         <div className="stack" style={{ marginTop: 8 }}>
           {step === 'summary'
-            ? <button className="btn primary block" onClick={finish}>Start</button>
-            : <button className="btn primary block" onClick={next}>{step === 'welcome' ? 'Get started' : 'Continue'}</button>}
+            ? <button className="btn primary block" onClick={finish}>{update ? 'Use this plan' : 'Start'}</button>
+            : <button className="btn primary block" onClick={next}>{step === 'welcome' && !update ? 'Get started' : 'Continue'}</button>}
+          {update && step === 'summary' && <button className="btn ghost block" onClick={onDone}>Keep my current plan</button>}
           {['you', 'weight', 'activity', 'diet'].includes(step) && <button className="btn ghost block" onClick={() => setI(i + 1)}>Skip for now</button>}
         </div>
       </div>

@@ -61,6 +61,7 @@ function Menu() {
   const groups: { title: string; items: { to: string; icon: React.ReactNode; title: string; meta: string }[] }[] = [
     { title: 'Your plan', items: [
       { to: 'targets', icon: <Target size={18} />, title: 'Targets and coaching', meta: `${targets.calories.toLocaleString('en-GB')} kcal · ${targets.macros.protein} g protein` },
+      { to: '/update-details', icon: <UserRound size={18} />, title: 'Update your details', meta: 'Weight, body, activity and goal: recalculates targets' },
       { to: 'goals', icon: <Flame size={18} />, title: 'Goals and habits', meta: 'Streaks and weekly targets' },
       { to: 'supplements', icon: <Pill size={18} />, title: 'Supplements', meta: 'Doses, reminders, history' },
     ] },
@@ -90,7 +91,7 @@ function Menu() {
       {groups.map(g => (
         <section key={g.title} className="stack" style={{ gap: 6 }} aria-label={g.title}>
           <h3 className="label small muted">{g.title}</h3>
-          <div className="list">{g.items.map(i => <button key={i.to} className="li" onClick={() => nav(`/profile/${i.to}`)}><span className="icon-badge">{i.icon}</span><span className="main"><span className="title">{i.title}</span><span className="meta">{i.meta}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
+          <div className="list">{g.items.map(i => <button key={i.to} className="li" onClick={() => nav(i.to.startsWith('/') ? i.to : `/profile/${i.to}`)}><span className="icon-badge">{i.icon}</span><span className="main"><span className="title">{i.title}</span><span className="meta">{i.meta}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
         </section>
       ))}
     </div>
@@ -124,6 +125,7 @@ function Targets() {
         {t.macros.notes.map(n => <p key={n} className="note warn">{n}</p>)}
         <button className="btn sm" onClick={() => setMacroEdit(true)}>Macro settings</button>
       </div>
+      <BaselineCard />
 
       <div className="card">
         <h3>Energy</h3>
@@ -513,5 +515,18 @@ function ProblemLog() {
       <button className="btn sm" onClick={() => { clearProblems(); toast('Cleared') }}>Clear</button>
     </div>}
     {open && <pre className="tiny" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 240, overflow: 'auto' }}>{text()}</pre>}
+  </div>
+}
+
+/** The latest time the user re-entered their details, and a way to do it again. */
+function BaselineCard() {
+  const { profile: p } = useApp()
+  const nav = useNavigate()
+  const last = p.baselines?.[p.baselines.length - 1]
+  return <div className="card" aria-label="Starting point">
+    <h3>Starting point</h3>
+    {last ? <p className="small muted">Details last updated {new Date(last.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}{last.weightKg ? ` at ${fmtWeight(last.weightKg, p.units.weight, 1)}` : ''}{last.previousTarget && last.calorieTarget && last.previousTarget !== last.calorieTarget ? `; target moved from ${last.previousTarget.toLocaleString('en-GB')} to ${last.calorieTarget.toLocaleString('en-GB')} kcal` : ''}. Earlier logs are unchanged.</p>
+      : <p className="small muted">Targets come from the details you gave when you set up the app. If your weight, activity or goal has changed, update them to get fresh targets.</p>}
+    <button className="btn sm" onClick={() => nav('/update-details')}>Update your details</button>
   </div>
 }

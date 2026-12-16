@@ -242,6 +242,7 @@ function Shell() {
     if (loc.pathname === '/' && sp !== 'home') nav(TAB_META[sp].to, { replace: true })
   }, [profile.onboarded, prefs.navigation.startPage, loc.pathname, nav])
   if (!profile.onboarded) return <Onboarding />
+  if (loc.pathname === '/update-details') return <Onboarding mode="update" onDone={() => nav('/profile/targets', { replace: true })} />
   const root = ['/', '/food', '/workout', '/progress', '/profile'].includes(loc.pathname)
   const onLive = loc.pathname.startsWith('/live')
   return (

@@ -17,6 +17,18 @@ export interface MacroSettings {
   fibreG: number
 }
 
+export interface Baseline {
+  at: number
+  date: DateKey
+  weightKg?: number
+  bodyFatPct?: number
+  bmr?: number
+  tdee?: number
+  previousTarget?: number
+  calorieTarget?: number
+  protein?: number; carbs?: number; fat?: number
+}
+
 export interface Profile {
   id: 'me'
   name?: string
@@ -45,6 +57,8 @@ export interface Profile {
   timeZone: string
   currency: string
   tracksCycle?: boolean
+  /** Each time the user re-entered their details: a fresh starting point for targets. Earlier logs are never changed. */
+  baselines?: Baseline[]
   onboarded: boolean
   createdAt: number
   updatedAt: number
