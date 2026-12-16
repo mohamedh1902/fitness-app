@@ -16,6 +16,7 @@ import { fmtLoad, loadUnitLabel, toKgFromLoad } from '../../core/units'
 import { Confirm, Empty, Field, NumInput, Sheet, haptic } from '../../ui/kit'
 import { PageSkeleton } from '../../ui/kit'
 import { ExerciseThumb, ExercisePicker } from './ExercisePicker'
+import { openDemo } from './demoBus'
 import { warmupRamp } from '../../core/periodisation'
 import { breathingCue, patternFor } from '../../ui/figure/patterns'
 import { Figure } from '../../ui/figure/Figure'
@@ -348,7 +349,8 @@ function LiveSheet({ kind, si, e, ex, sug, wu, onClose, onChange, onUse }: {
   if (kind === 'info') {
     const pat = ex ? patternFor(ex) : undefined
     return <Sheet title={name} onClose={onClose}>
-      {pat && <div className="center"><Figure id={pat} size={180} label={`Illustration of ${name}`} /></div>}
+      {pat && <div className="center"><button className="figure-tap" aria-label={`Show how to do ${name} in 3D`} onClick={() => ex && openDemo(ex.id)}><Figure id={pat} size={180} label={`Illustration of ${name}`} /></button></div>}
+      {ex && <button className="btn" onClick={() => openDemo(ex.id)}><Play size={16} /> Watch the demo</button>}
       {ex?.instructions.filter(Boolean).length ? <ol style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 4 }}>{ex.instructions.filter(Boolean).map(x => <li key={x} className="small">{x}</li>)}</ol> : <p className="small muted">No technique notes for this exercise.</p>}
       {ex && <p className="small"><b>Breathing:</b> {breathingCue(pat, ex.category)}</p>}
       {ex?.mistakes.filter(Boolean).length ? <><h4>Common mistakes</h4><ul style={{ margin: 0, paddingLeft: 20 }}>{ex.mistakes.filter(Boolean).map(x => <li key={x} className="small">{x}</li>)}</ul></> : null}

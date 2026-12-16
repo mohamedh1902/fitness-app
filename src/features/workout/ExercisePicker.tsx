@@ -1,10 +1,11 @@
 import { useExerciseList } from '../../db/exerciseStore'
+import { openDemo } from './demoBus'
 import { useApp } from '../../app/ctx'
 import { Figure } from '../../ui/figure/Figure'
 import { patternFor } from '../../ui/figure/patterns'
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Check, Plus, Search, Star, X } from 'lucide-react'
+import { Check, Play, Plus, Search, Star, X } from 'lucide-react'
 import { db, uid } from '../../db/db'
 import type { Equipment, Exercise, ExerciseGoal, ExerciseKind, ExerciseLevel, Movement, Muscle } from '../../core/types'
 import { EQUIPMENT_CATALOGUE, EQUIPMENT_GROUP_LABEL, type EquipmentGroup } from '../../data/equipment'
@@ -210,7 +211,13 @@ export function CustomExerciseSheet({ seedName, existing, onClose, onSaved }: { 
 
 /** Small still of the movement (end position). With no fitting illustration it shows the muscles worked, never a blank tile. */
 // memoised: the drawing only depends on the exercise, and lists re-render on every keystroke and filter tap
-export const ExerciseThumb = memo(function ExerciseThumb({ ex }: { ex: Exercise }) {
+// Tapping it opens the demonstration over the current screen (it sits inside rows that do something else on
+// tap, so it stops the tap there).
+export const ExerciseThumb = memo(function ExerciseThumb({ ex, demo = true }: { ex: Exercise; demo?: boolean }) {
   const p = patternFor(ex)
-  return <span className="figure-thumb" aria-hidden>{p ? <Figure id={p} size={52} still="end" label="" animate={false} fit /> : <MuscleMap primary={ex.primary} secondary={ex.secondary} size={46} />}</span>
+  const pic = p ? <Figure id={p} size={52} still="end" label="" animate={false} fit /> : <MuscleMap primary={ex.primary} secondary={ex.secondary} size={46} />
+  if (!demo) return <span className="figure-thumb" aria-hidden>{pic}</span>
+  const open = (e: React.SyntheticEvent) => { e.stopPropagation(); e.preventDefault(); haptic('selection'); openDemo(ex.id) }
+  return <span className="figure-thumb demo" role="button" tabIndex={0} aria-label={`Show how to do ${ex.name}`} data-no-menu-swipe
+    onClick={open} onPointerDown={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') open(e) }}>{pic}<Play className="demo-badge" size={12} aria-hidden fill="currentColor" /></span>
 })

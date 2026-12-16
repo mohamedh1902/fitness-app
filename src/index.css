@@ -566,3 +566,9 @@ button:disabled > .hapsw { pointer-events: none; }
 .mealdiary .meal-row { gap: 8px; min-height: 40px; }
 .mealdiary .meal-open { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; }
 .mealdiary .log-btn { padding: 0 10px; flex: none; }
+
+/* exercise picture that opens the demonstration */
+.figure-thumb.demo { position: relative; cursor: pointer; }
+.figure-thumb.demo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.figure-thumb .demo-badge { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; padding: 3px; border-radius: 50%; background: var(--accent); color: var(--accent-fg, #fff); }
+.figure-tap { background: none; border: 0; padding: 0; cursor: pointer; }

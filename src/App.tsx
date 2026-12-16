@@ -1,6 +1,7 @@
 import { dueReminders, firedToday, gatherReminderData, markFired, notify } from './services/reminders'
-import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from 'react'
+import { lazy, useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from 'react'
 import { lazyPreload } from './app/lazy'
+import { onDemo } from './features/workout/demoBus'
 import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { MenuButton, SideMenu, useHold, useHomeSwipe, useMenuSwipe } from './app/SideMenu'
 import { AuthScreen, DeviceConflict, useAuth } from './features/auth/AuthScreen'
@@ -22,6 +23,7 @@ import { installIosTapHaptics, setHapticLevel } from './services/haptics'
 const Food = lazyPreload(() => import('./features/food/Food'))
 const Workout = lazyPreload(() => import('./features/workout/Workout'))
 const LiveWorkout = lazyPreload(() => import('./features/workout/LiveWorkout'))
+const DemoSheet = lazy(() => import('./features/workout/ExerciseDemo'))
 const Progress = lazyPreload(() => import('./features/progress/Progress'))
 const Profile = lazyPreload(() => import('./features/profile/Profile'))
 const Assistant = lazyPreload(() => import('./features/assistant/Assistant'))
@@ -274,6 +276,8 @@ function Shell() {
       <RestBar />
       {!loc.pathname.startsWith('/live') && chat !== 'min' && prefs.navigation.coachButton !== false && <button className={`fab${fabHidden ? ' away' : ''}`} aria-label="Open coach assistant" tabIndex={fabHidden ? -1 : 0} onClick={() => { haptic('light'); setChat('open') }}><Sparkles size={24} /></button>}
       {!onLive && <button {...holdProps} className={`plusbtn${quick ? ' open' : ''}`} aria-label="Quick add" aria-description={prefs.navigation.homeHold !== false ? 'Press and hold to go Home' : undefined} aria-expanded={quick} onClick={() => { if (held.current) { held.current = false; return } haptic('light'); setQuick(true) }}><Plus size={28} /></button>}
+      {/* last, so the demonstration sits above any sheet that opened it */}
+      <DemoHost />
     </div>
   )
 }
@@ -326,4 +330,12 @@ function AuthGate({ children }: { children: ReactNode }) {
   if (device === 'conflict') return <DeviceConflict email={session.user.email} onSignOut={() => void signOut()} onReplace={async () => { await wipeDeviceFor(session.user.id); await ensureSeeded(); setDevice('ready') }} />
   if (device === 'checking') return <Loading label="Loading your account" />
   return <>{children}</>
+}
+
+/** The exercise demonstration, opened from any exercise picture (features/workout/demoBus.ts). */
+function DemoHost() {
+  const [id, setId] = useState<string | null>(null)
+  useEffect(() => onDemo(setId), [])
+  if (!id) return null
+  return <Suspense fallback={null}><DemoSheet key={id} id={id} onClose={() => setId(null)} /></Suspense>
 }

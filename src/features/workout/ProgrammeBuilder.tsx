@@ -8,7 +8,8 @@ import { PERIODISATION_HINT, PERIODISATION_LABEL, presetWeeks } from '../../core
 import type { Periodisation, Programme, WeekTarget, WorkoutTemplate } from '../../core/types'
 import { Confirm, Field, NumInput, SortableList, Toggle, haptic } from '../../ui/kit'
 import { pauseProgramme, resumeProgramme } from '../../core/programme'
-import { PROGRAMME_COLOURS, PROGRAMME_ICONS, estMinutes } from './shared'
+import { PROGRAMME_COLOURS, PROGRAMME_ICONS, estMinutes, useLib } from './shared'
+import { ExerciseThumb } from './ExercisePicker'
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]
 const DAY_NAME = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -27,6 +28,7 @@ export default function ProgrammeBuilder() {
   const nav = useNavigate()
   const { toast, today } = useApp()
   const templates = useLiveQuery(() => db.templates.toArray(), [], [] as WorkoutTemplate[])
+  const lib = useLib()
   const existing = useLiveQuery(async () => (id && id !== 'new' ? (await db.programmes.get(id)) ?? null : null), [id])
   const [p, setP] = useState<Programme | null>(null)
   const [del, setDel] = useState(false)
@@ -92,7 +94,8 @@ export default function ProgrammeBuilder() {
       <p className="small muted">Each day is a workout. Drag to change the order. Editing a workout never changes workouts you've already logged.</p>
       {days.length > 0 && <SortableList label="Training days" items={days} keyOf={x => x} onChange={setDays} render={(tid, i, handle) => {
         const t = tpl.get(tid)
-        return <div className="li">{handle}<span className="main"><span className="title">{i + 1}. {t?.name ?? 'Missing workout'}</span><span className="meta">{t ? `${t.exercises.length} exercises · about ${estMinutes(t)} min` : 'This workout was deleted'}</span></span>
+        return <div className="li">{handle}<span className="main"><span className="title">{i + 1}. {t?.name ?? 'Missing workout'}</span><span className="meta">{t ? `${t.exercises.length} exercises · about ${estMinutes(t)} min` : 'This workout was deleted'}</span>
+          {t && <span className="row wrap" style={{ gap: 4, marginTop: 4 }}>{t.exercises.slice(0, 8).map(e => { const ex = lib.get(e.exerciseId); return ex ? <ExerciseThumb key={e.key} ex={ex} /> : null })}</span>}</span>
           {t && <button className="iconbtn" aria-label={`Edit ${t.name}`} onClick={async () => { await persist(); nav(`/workout/routine/${t.id}?back=/workout/programme/${p.id}`) }}><Pencil size={16} /></button>}
           {t && <button className="iconbtn" aria-label={`Duplicate ${t.name}`} onClick={() => dupDay(tid)}><Copy size={16} /></button>}
           <button className="iconbtn" aria-label={`Remove day ${i + 1}`} onClick={() => setDays(days.filter(x => x !== tid))}><Trash2 size={16} /></button></div>
