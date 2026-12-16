@@ -3,8 +3,9 @@ import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 const Personalise = lazy(() => import('./Personalise'))
 const Imports = lazy(() => import('./Imports'))
 import { HealthConnectCard } from './HealthConnect'
+import { ExerciseLibrarySettings, PrivacyPage } from './MoreSettings'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, Palette, Link as LinkIcon, Pill, Settings, Target, User, Check, Trash2, Plus, Upload, UserRound } from 'lucide-react'
+import { BarChart3, Bell, BookOpen, Brain, ChevronLeft, ChevronRight, Database, Dumbbell, Flame, Info, LayoutGrid, Navigation, Palette, Link as LinkIcon, Pill, Settings, Shield, Target, User, Check, Trash2, Plus, Upload, UserRound, Utensils } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { csvOf, deleteEverything, diaryCsv, exportAll, importAll, intakeDays, saveProfile, saveSettings } from '../../db/repo'
@@ -37,6 +38,8 @@ export default function Profile() {
       <Route path="data/import/*" element={<Imports />} />
       <Route path="about" element={<About />} />
       <Route path="account" element={<Account />} />
+      <Route path="privacy" element={<PrivacyPage />} />
+      <Route path="library" element={<ExerciseLibrarySettings />} />
     </Routes>
   )
 }
@@ -49,23 +52,42 @@ function Back({ title }: { title: string }) {
 function Menu() {
   const nav = useNavigate()
   const { profile, targets } = useApp()
-  const items = [
-    { to: 'account', icon: <UserRound size={18} />, title: 'Account', meta: 'Sign-in, sync across devices' },
-    { to: 'targets', icon: <Target size={18} />, title: 'Targets and coaching', meta: `${targets.calories.toLocaleString('en-GB')} kcal · ${targets.macros.protein} g protein` },
-    { to: 'goals', icon: <Flame size={18} />, title: 'Goals and habits', meta: 'Streaks and weekly targets' },
-    { to: 'supplements', icon: <Pill size={18} />, title: 'Supplements', meta: 'Doses, reminders, history' },
-    { to: 'ai', icon: <Brain size={18} />, title: 'AI coach', meta: 'Assistant, photo and text logging' },
-    { to: 'personalise', icon: <Palette size={18} />, title: 'Personalise', meta: 'Theme, dashboard, tabs, workout and food views' },
-    { to: 'settings', icon: <Settings size={18} />, title: 'Settings', meta: 'Units, time zone, goals' },
-    { to: 'notifications', icon: <Bell size={18} />, title: 'Notifications', meta: 'Reminders you choose' },
-    { to: 'integrations', icon: <LinkIcon size={18} />, title: 'Integrations', meta: 'Apple Health, Health Connect' },
-    { to: 'data', icon: <Database size={18} />, title: 'Your data', meta: 'Export, import, delete' },
-    { to: 'about', icon: <Info size={18} />, title: 'How the maths works', meta: 'Trend weight, expenditure, progression' },
+  const { prefs } = useApp()
+  const groups: { title: string; items: { to: string; icon: React.ReactNode; title: string; meta: string }[] }[] = [
+    { title: 'Your plan', items: [
+      { to: 'targets', icon: <Target size={18} />, title: 'Targets and coaching', meta: `${targets.calories.toLocaleString('en-GB')} kcal · ${targets.macros.protein} g protein` },
+      { to: 'goals', icon: <Flame size={18} />, title: 'Goals and habits', meta: 'Streaks and weekly targets' },
+      { to: 'supplements', icon: <Pill size={18} />, title: 'Supplements', meta: 'Doses, reminders, history' },
+    ] },
+    { title: 'Settings', items: [
+      { to: 'account', icon: <UserRound size={18} />, title: 'Account', meta: 'Sign-in, sync across devices' },
+      { to: 'personalise/appearance', icon: <Palette size={18} />, title: 'Appearance', meta: `${{ system: 'Automatic', light: 'Light', dark: 'Dark' }[prefs.appearance.theme]} theme, colours, text size, motion, haptics` },
+      { to: 'personalise/dashboard', icon: <LayoutGrid size={18} />, title: 'Dashboard', meta: 'Widgets, layouts, sizes' },
+      { to: 'personalise/navigation', icon: <Navigation size={18} />, title: 'Navigation', meta: 'Start page, side menu, quick add' },
+      { to: 'personalise/nutrition', icon: <Utensils size={18} />, title: 'Nutrition', meta: 'Macros, meals, diary layout' },
+      { to: 'personalise/workout', icon: <Dumbbell size={18} />, title: 'Workouts', meta: 'Rest, reps, effort, timer' },
+      { to: 'library', icon: <BookOpen size={18} />, title: 'Exercise library', meta: 'Pictures, custom exercises, favourites' },
+      { to: 'personalise/charts', icon: <BarChart3 size={18} />, title: 'Charts', meta: 'Ranges, trend lines, comparisons' },
+      { to: 'settings', icon: <Settings size={18} />, title: 'Units and profile', meta: 'Units, time zone, daily goals' },
+      { to: 'notifications', icon: <Bell size={18} />, title: 'Notifications', meta: 'Reminders you choose' },
+      { to: 'integrations', icon: <LinkIcon size={18} />, title: 'Integrations', meta: 'Apple Health, Health Connect' },
+      { to: 'ai', icon: <Brain size={18} />, title: 'AI assistant', meta: 'API key, model, photo and text logging' },
+      { to: 'privacy', icon: <Shield size={18} />, title: 'Privacy', meta: 'Where your data is kept, AI access' },
+      { to: 'data', icon: <Database size={18} />, title: 'Data', meta: 'Export, import, delete' },
+    ] },
+    { title: 'Help', items: [
+      { to: 'about', icon: <Info size={18} />, title: 'How the maths works', meta: 'Trend weight, expenditure, progression' },
+    ] },
   ]
   return (
     <div className="page">
       <header className="pagehead"><div className="row"><span className="icon-badge" style={{ width: 48, height: 48, borderRadius: 16 }}><User /></span><div><h1>{profile.name || 'You'}</h1><span className="small muted">{{ lose: 'Losing fat', maintain: 'Maintaining', gain: 'Building', recomp: 'Recomposition' }[profile.goal]}{targets.weight ? ` · ${fmtWeight(targets.weight, profile.units.weight)}` : ''}</span></div></div></header>
-      <div className="list">{items.map(i => <button key={i.to} className="li" onClick={() => nav(`/profile/${i.to}`)}><span className="icon-badge">{i.icon}</span><span className="main"><span className="title">{i.title}</span><span className="meta">{i.meta}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
+      {groups.map(g => (
+        <section key={g.title} className="stack" style={{ gap: 6 }} aria-label={g.title}>
+          <h3 className="label small muted">{g.title}</h3>
+          <div className="list">{g.items.map(i => <button key={i.to} className="li" onClick={() => nav(`/profile/${i.to}`)}><span className="icon-badge">{i.icon}</span><span className="main"><span className="title">{i.title}</span><span className="meta">{i.meta}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
+        </section>
+      ))}
     </div>
   )
 }
@@ -276,7 +298,7 @@ function SettingsPage() {
   const zones = useMemo(() => { try { return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone') } catch { return ['Europe/London', 'UTC'] } }, [])
   return (
     <div className="page">
-      <Back title="Settings" />
+      <Back title="Units and profile" />
       <div className="card">
         <Field label="Name"><input className="input" defaultValue={p.name} onBlur={e => set({ name: e.target.value })} /></Field>
         <button className="li" style={{ padding: '10px 0' }} onClick={() => nav('/profile/personalise/appearance')}><span className="main"><span className="title">Appearance</span><span className="meta">Theme, colours, text size and motion</span></span><ChevronRight size={18} className="faint" /></button>
@@ -362,7 +384,7 @@ function AiSettings() {
   const [key, setKey] = useState(settings.ai.apiKey ?? '')
   return (
     <div className="page">
-      <Back title="AI coach" />
+      <Back title="AI assistant" />
       <div className="card">
         <p className="small">The coach answers questions using your logged data (read-only) and can estimate meals from photos or descriptions. It never changes your targets or logs on its own.</p>
         <Field label="Anthropic API key" hint="Stored only on this device. Requests go directly from your device to Anthropic. Get a key at console.anthropic.com."><input className="input" type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} placeholder="sk-ant-…" /></Field>
@@ -389,7 +411,7 @@ function DataPage() {
   }
   return (
     <div className="page">
-      <Back title="Your data" />
+      <Back title="Data" />
       <div className="card">
         <h3>Export</h3>
         <p className="small muted">Everything you've logged, in an open format. Progress photos stay on the device and aren't included in the file.</p>

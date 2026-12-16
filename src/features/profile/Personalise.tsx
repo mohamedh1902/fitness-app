@@ -28,7 +28,7 @@ export default function Personalise() {
   )
 }
 
-function Head({ title, back = '/profile/personalise' }: { title: string; back?: string }) {
+function Head({ title, back = '/profile' }: { title: string; back?: string }) {
   const nav = useNavigate()
   return <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav(back)}><ChevronLeft /></button><h2 className="grow">{title}</h2></header>
 }
@@ -48,8 +48,7 @@ function usePref<K extends keyof Prefs>(k: K): [Prefs[K], (patch: Partial<Prefs[
 
 function Index() {
   const nav = useNavigate()
-  const { prefs, setPrefs, toast } = useApp()
-  const [reset, setReset] = useState(false)
+  const { prefs } = useApp()
   const pal = PALETTES.find(p => p.id === prefs.appearance.palette)
   const items = [
     { to: 'appearance', icon: <Palette size={18} />, title: 'Appearance', meta: `${{ system: 'Automatic', light: 'Light', dark: 'Dark' }[prefs.appearance.theme]} · ${pal?.name ?? 'Custom colour'} · text ${Math.round(prefs.appearance.fontScale * 100)}%` },
@@ -64,10 +63,19 @@ function Index() {
       <Head title="Personalise" back="/profile" />
       <div className="list">{items.map(i => <button key={i.to} className="li" onClick={() => nav(i.to)}><span className="icon-badge">{i.icon}</span><span className="main"><span className="title">{i.title}</span><span className="meta">{i.meta}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
       <p className="tiny muted">Preferences are saved on this device straight away and included in your data export.</p>
-      <button className="btn" onClick={() => setReset(true)}><RotateCcw size={16} /> Reset all personalisation</button>
-      {reset && <Confirm title="Reset personalisation?" body="Look, layout and behaviour go back to defaults. Your logs, targets and units are not touched." confirm="Reset" onConfirm={async () => { await setPrefs(p => { const d = defaultPrefs(); d.dashboard.notes = p.dashboard.notes; d.dashboard.customLayout = p.dashboard.customLayout; return d }); await saveSettings({ dashboardCards: DEFAULT_DASHBOARD.map(c => ({ ...c })) }); toast('Personalisation reset') }} onClose={() => setReset(false)} />}
+      <ResetPrefs />
     </div>
   )
+}
+
+
+function ResetPrefs() {
+  const { setPrefs, toast } = useApp()
+  const [reset, setReset] = useState(false)
+  return <>
+      <button className="btn" onClick={() => setReset(true)}><RotateCcw size={16} /> Reset all personalisation</button>
+      {reset && <Confirm title="Reset personalisation?" body="Look, layout and behaviour go back to defaults. Your logs, targets and units are not touched." confirm="Reset" onConfirm={async () => { await setPrefs(p => { const d = defaultPrefs(); d.dashboard.notes = p.dashboard.notes; d.dashboard.customLayout = p.dashboard.customLayout; return d }); await saveSettings({ dashboardCards: DEFAULT_DASHBOARD.map(c => ({ ...c })) }); toast('Personalisation reset') }} onClose={() => setReset(false)} />}
+  </>
 }
 
 // ---- appearance ---------------------------------------------------------------------------
@@ -141,6 +149,7 @@ function Appearance() {
           <button className="btn sm" disabled={hap.support === 'none' || a.haptics === 'off'} onClick={() => haptic('selection')}>Test light</button>
         </div>
       </Section>
+      <ResetPrefs />
     </div>
   )
 }

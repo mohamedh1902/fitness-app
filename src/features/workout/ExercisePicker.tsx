@@ -9,7 +9,10 @@ import type { Equipment, Exercise, Movement, Muscle } from '../../core/types'
 import { movementOf } from '../../data/library'
 import { haptic } from '../../services/haptics'
 import { MuscleMap } from '../../ui/figure/MuscleMap'
-import { EQUIPMENT_LABEL, MUSCLE_LABEL } from '../../data/exercises'
+import { EQUIPMENT_LABEL, EXERCISES, MUSCLE_LABEL } from '../../data/exercises'
+
+/** The classic lifts most people search for rank ahead of variations. */
+const CORE = new Set(EXERCISES.map(e => e.id))
 import { Field, Loading, NumInput, Sheet } from '../../ui/kit'
 
 type Group<T extends string> = { value: T; label: string; test: (e: Exercise) => boolean }
@@ -36,8 +39,8 @@ const SYN: Record<string, string> = { db: 'dumbbell', bb: 'barbell', kb: 'kettle
 export function searchExercises(all: Exercise[], q: string) {
   const t = q.toLowerCase().trim().split(/\s+/).filter(Boolean).map(w => SYN[w] ?? w)
   if (!t.length) return [...all].sort((a, b) => a.name.localeCompare(b.name, 'en-GB'))
-  return all.map(e => { const h = haystack(e); const n = e.name.toLowerCase(); if (!t.every(w => h.includes(w))) return null; const score = (n.startsWith(t[0]) ? 0 : t.every(w => n.includes(w)) ? 1 : 2); return { e, score } })
-    .filter(Boolean).sort((a, b) => a!.score - b!.score || a!.e.name.localeCompare(b!.e.name)).map(x => x!.e)
+  return all.map(e => { const h = haystack(e); const n = e.name.toLowerCase(); if (!t.every(w => h.includes(w))) return null; const score = (t.every(w => n.includes(w)) ? 0 : 2) + (CORE.has(e.id) || e.custom ? 0 : 1); return { e, score } })
+    .filter(Boolean).sort((a, b) => a!.score - b!.score || a!.e.name.length - b!.e.name.length || a!.e.name.localeCompare(b!.e.name)).map(x => x!.e)
 }
 
 /** How often and how recently each exercise was logged (completed sessions, newest 120). */

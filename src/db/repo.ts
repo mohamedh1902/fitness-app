@@ -341,7 +341,7 @@ export async function templateFromSession(s: WorkoutSession, name: string) {
 export async function exportAll() {
   const out: Record<string, unknown> = { app: 'Fitness app export', version: 1, exportedAt: new Date().toISOString() }
   for (const t of db.tables) {
-    if (t.name === 'undo') continue
+    if (t.name === 'undo' || t.name === 'syncq') continue
     if (t.name === 'photos') { out.photos = (await t.toArray()).map((p: { id: string; date: string; pose: string }) => ({ id: p.id, date: p.date, pose: p.pose, note: 'image not included in JSON export' })); continue }
     if (t.name === 'media') { out.media = (await t.toArray()).map(({ blob, ...m }: { blob?: Blob } & Record<string, unknown>) => ({ ...m, note: blob ? 'file not included in JSON export' : undefined })); continue }
     if (t.name === 'settings') { out.settings = (await t.toArray()).map((s: AppSettings) => ({ ...s, ai: { ...s.ai, apiKey: s.ai.apiKey ? '(removed)' : undefined } })); continue }
@@ -355,7 +355,7 @@ export async function importAll(data: Record<string, unknown>) {
   await db.transaction('rw', db.tables, async () => {
     for (const t of db.tables) {
       const rows = data[t.name]
-      if (!Array.isArray(rows) || t.name === 'photos' || t.name === 'undo' || t.name === 'settings') continue
+      if (!Array.isArray(rows) || t.name === 'photos' || t.name === 'undo' || t.name === 'syncq' || t.name === 'settings') continue
       if (t.name === 'media') { await t.bulkPut(rows.filter((r: { url?: string }) => r.url)); continue }
       await t.bulkPut(rows)
     }
