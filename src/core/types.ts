@@ -227,6 +227,8 @@ export type Muscle =
   | 'chest' | 'front-delts' | 'side-delts' | 'rear-delts' | 'lats' | 'upper-back' | 'traps' | 'lower-back'
   | 'biceps' | 'triceps' | 'forearms' | 'abs' | 'obliques' | 'glutes' | 'quads' | 'hamstrings' | 'adductors' | 'abductors' | 'calves' | 'cardio'
 
+export type Movement = 'push' | 'pull' | 'squat' | 'hinge' | 'lunge' | 'isolation' | 'compound' | 'core' | 'cardio' | 'carry'
+
 export interface Exercise {
   id: string
   name: string
@@ -243,6 +245,12 @@ export interface Exercise {
   custom?: boolean
   favourite?: boolean
   createdAt?: number
+  /** movement patterns for filtering; derived for older built-ins when missing */
+  movement?: Movement[]
+  /** demonstration figure id (src/ui/figure/patterns.ts) */
+  pattern?: string
+  /** one-line summary shown on cards */
+  description?: string
 }
 
 export type SetType = 'warmup' | 'working' | 'drop' | 'failure'

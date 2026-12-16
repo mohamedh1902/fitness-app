@@ -1,43 +1,145 @@
 import { useApp } from '../../app/ctx'
 import { Figure } from '../../ui/figure/Figure'
 import { patternFor } from '../../ui/figure/patterns'
-import { useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Plus, Search, Star } from 'lucide-react'
+import { Check, Plus, Search, Star, X } from 'lucide-react'
 import { db, uid } from '../../db/db'
-import type { Equipment, Exercise, Muscle } from '../../core/types'
+import type { Equipment, Exercise, Movement, Muscle } from '../../core/types'
+import { movementOf } from '../../data/library'
+import { haptic } from '../../services/haptics'
+import { MuscleMap } from '../../ui/figure/MuscleMap'
 import { EQUIPMENT_LABEL, MUSCLE_LABEL } from '../../data/exercises'
-import { Chips, Field, NumInput, Sheet } from '../../ui/kit'
+import { Field, Loading, NumInput, Sheet } from '../../ui/kit'
 
-export function ExercisePicker({ onPick, onClose, title = 'Add exercise', multi }: { onPick: (ids: string[]) => void; onClose: () => void; title?: string; multi?: boolean }) {
+type Group<T extends string> = { value: T; label: string; test: (e: Exercise) => boolean }
+const hits = (e: Exercise, ms: Muscle[]) => ms.some(m => e.primary.includes(m) || e.secondary.includes(m))
+export const MUSCLE_FILTERS: Group<string>[] = [
+  ['chest', 'Chest', ['chest']], ['upper-back', 'Upper back', ['upper-back', 'traps']], ['lats', 'Lats', ['lats']],
+  ['shoulders', 'Shoulders', ['front-delts', 'side-delts', 'rear-delts']], ['front-delts', 'Front delts', ['front-delts']], ['side-delts', 'Side delts', ['side-delts']], ['rear-delts', 'Rear delts', ['rear-delts']],
+  ['biceps', 'Biceps', ['biceps']], ['triceps', 'Triceps', ['triceps']], ['forearms', 'Forearms', ['forearms']], ['abs', 'Abs', ['abs']], ['obliques', 'Obliques', ['obliques']],
+  ['lower-back', 'Lower back', ['lower-back']], ['glutes', 'Glutes', ['glutes']], ['quads', 'Quads', ['quads']], ['hamstrings', 'Hamstrings', ['hamstrings']],
+  ['calves', 'Calves', ['calves']], ['adductors', 'Adductors', ['adductors']], ['abductors', 'Abductors', ['abductors']],
+].map(([value, label, ms]) => ({ value: value as string, label: label as string, test: (e: Exercise) => hits(e, ms as Muscle[]) }))
+export const EQUIPMENT_FILTERS: Group<string>[] = [
+  ['barbell', 'Barbell', ['barbell', 'ez-bar']], ['dumbbell', 'Dumbbells', ['dumbbell']], ['cable', 'Cables', ['cable']], ['machine', 'Machines', ['machine']],
+  ['smith', 'Smith machine', ['smith']], ['bodyweight', 'Bodyweight', ['bodyweight']], ['band', 'Bands', ['band']], ['kettlebell', 'Kettlebells', ['kettlebell']], ['other', 'Other', ['other', 'cardio']],
+].map(([value, label, eqs]) => ({ value: value as string, label: label as string, test: (e: Exercise) => (eqs as string[]).includes(e.equipment) }))
+export const MOVEMENT_FILTERS: Group<string>[] = (['push', 'pull', 'squat', 'hinge', 'lunge', 'isolation', 'compound', 'core', 'cardio', 'carry'] as Movement[])
+  .map(m => ({ value: m, label: m[0].toUpperCase() + m.slice(1), test: (e: Exercise) => movementOf(e).includes(m) }))
+
+/** Text that a search matches against: name, muscles, equipment, movement and category. */
+function haystack(e: Exercise) {
+  return [e.name, ...e.primary.map(m => MUSCLE_LABEL[m]), ...e.secondary.map(m => MUSCLE_LABEL[m]), EQUIPMENT_LABEL[e.equipment], ...movementOf(e), e.category].join(' ').toLowerCase()
+}
+const SYN: Record<string, string> = { db: 'dumbbell', bb: 'barbell', kb: 'kettlebell', delts: 'delt', shoulder: 'delt', pecs: 'chest', back: 'back', legs: 'quads', abs: 'abs', tris: 'triceps', bis: 'biceps', hammies: 'hamstrings', glute: 'glutes' }
+export function searchExercises(all: Exercise[], q: string) {
+  const t = q.toLowerCase().trim().split(/\s+/).filter(Boolean).map(w => SYN[w] ?? w)
+  if (!t.length) return [...all].sort((a, b) => a.name.localeCompare(b.name, 'en-GB'))
+  return all.map(e => { const h = haystack(e); const n = e.name.toLowerCase(); if (!t.every(w => h.includes(w))) return null; const score = (n.startsWith(t[0]) ? 0 : t.every(w => n.includes(w)) ? 1 : 2); return { e, score } })
+    .filter(Boolean).sort((a, b) => a!.score - b!.score || a!.e.name.localeCompare(b!.e.name)).map(x => x!.e)
+}
+
+/** How often and how recently each exercise was logged (completed sessions, newest 120). */
+export function useUsage() {
+  return useLiveQuery(async () => {
+    const ss = await db.sessions.orderBy('startedAt').reverse().limit(120).toArray()
+    const count = new Map<string, number>(); const last = new Map<string, number>()
+    for (const s of ss) for (const x of s.exercises) { count.set(x.exerciseId, (count.get(x.exerciseId) ?? 0) + 1); if (!last.has(x.exerciseId)) last.set(x.exerciseId, s.startedAt) }
+    return { count, last }
+  }, [], { count: new Map<string, number>(), last: new Map<string, number>() })
+}
+
+function FilterChips({ groups, value, onChange, label }: { groups: Group<string>[]; value: string[]; onChange: (v: string[]) => void; label: string }) {
+  return <div className="chips wrapline" role="group" aria-label={label}>{groups.map(g => <button key={g.value} type="button" className="chip sm" aria-pressed={value.includes(g.value)} onClick={() => { haptic('selection'); onChange(value.includes(g.value) ? value.filter(x => x !== g.value) : [...value, g.value]) }}>{g.label}</button>)}</div>
+}
+
+/** Search, multi-select filters and a sectioned list. Used by the picker sheet and the library page. */
+export function ExerciseBrowser({ selected, onTap, onCreate, autoFocus, renderAction }: { selected?: string[]; onTap: (e: Exercise) => void; onCreate: (name: string) => void; autoFocus?: boolean; renderAction?: (e: Exercise) => ReactNode }) {
   const showImg = useApp().prefs.workout.showImages
   const [q, setQ] = useState('')
-  const [muscle, setMuscle] = useState<'all' | Muscle | 'fav'>('all')
-  const [eq, setEq] = useState<'all' | Equipment>('all')
-  const [sel, setSel] = useState<string[]>([])
-  const [creating, setCreating] = useState(false)
-  const list = useLiveQuery(async () => {
-    const all = await db.exercises.toArray()
-    const t = q.toLowerCase().trim().split(/\s+/).filter(Boolean)
-    return all.filter(e => t.every(w => e.name.toLowerCase().includes(w)) && (muscle === 'all' || (muscle === 'fav' ? e.favourite : e.primary.includes(muscle) || e.secondary.includes(muscle))) && (eq === 'all' || e.equipment === eq))
-      .sort((a, b) => Number(!!b.favourite) - Number(!!a.favourite) || a.name.localeCompare(b.name))
-  }, [q, muscle, eq], [])
-  if (creating) return <CustomExerciseSheet seedName={q} onClose={() => setCreating(false)} onSaved={id => { setCreating(false); onPick([id]) }} />
-  return (
-    <Sheet title={title} onClose={onClose} full footer={multi && sel.length ? <button className="btn primary block" onClick={() => onPick(sel)}>Add {sel.length} exercise{sel.length === 1 ? '' : 's'}</button> : undefined}>
-      <div className="search"><Search size={18} className="faint" /><input aria-label="Search exercises" placeholder="Search exercises" value={q} onChange={e => setQ(e.target.value)} autoFocus /></div>
-      <Chips value={muscle} onChange={setMuscle} label="Muscle filter" options={[{ value: 'all', label: 'All muscles' }, { value: 'fav', label: 'Favourites' }, ...(['chest', 'lats', 'upper-back', 'side-delts', 'front-delts', 'rear-delts', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs', 'cardio'] as Muscle[]).map(m => ({ value: m, label: MUSCLE_LABEL[m] }))]} />
-      <Chips value={eq} onChange={setEq} label="Equipment filter" options={[{ value: 'all', label: 'Any equipment' }, ...(Object.keys(EQUIPMENT_LABEL) as Equipment[]).map(k => ({ value: k, label: EQUIPMENT_LABEL[k] }))]} />
-      <div className="list">
-        {list.map(e => (
-          <button key={e.id} className="li" aria-pressed={sel.includes(e.id)} style={sel.includes(e.id) ? { background: 'var(--accent-soft)' } : undefined}
-            onClick={() => (multi ? setSel(s => (s.includes(e.id) ? s.filter(x => x !== e.id) : [...s, e.id])) : onPick([e.id]))}>
-            {showImg && <ExerciseThumb ex={e} />}
-            <span className="main"><span className="title">{e.name}{e.favourite && <Star size={12} fill="currentColor" style={{ marginLeft: 6, color: 'var(--carbs)' }} />}</span><span className="meta">{e.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[e.equipment]}{e.custom ? ' · custom' : ''}</span></span>
-          </button>
-        ))}
-        <button className="li" onClick={() => setCreating(true)}><Plus size={18} /><span className="main"><span className="title">Create custom exercise{q ? ` “${q}”` : ''}</span></span></button>
+  const [open, setOpen] = useState<'muscle' | 'equipment' | 'movement' | null>(null)
+  const [fm, setFm] = useState<string[]>([]); const [fe, setFe] = useState<string[]>([]); const [fv, setFv] = useState<string[]>([])
+  const [favOnly, setFavOnly] = useState(false)
+  const all = useLiveQuery(() => db.exercises.toArray(), [], undefined)
+  const usage = useUsage()
+  const filtering = !!(q.trim() || fm.length || fe.length || fv.length || favOnly)
+  const list = useMemo(() => {
+    if (!all) return []
+    const pass = (gs: Group<string>[], v: string[], e: Exercise) => !v.length || gs.filter(g => v.includes(g.value)).some(g => g.test(e))
+    return searchExercises(all, q).filter(e => pass(MUSCLE_FILTERS, fm, e) && pass(EQUIPMENT_FILTERS, fe, e) && pass(MOVEMENT_FILTERS, fv, e) && (!favOnly || e.favourite))
+  }, [all, q, fm, fe, fv, favOnly])
+  const byId = useMemo(() => new Map((all ?? []).map(e => [e.id, e])), [all])
+  const recent = [...usage.last.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => byId.get(id)).filter(Boolean).slice(0, 8) as Exercise[]
+  const frequent = [...usage.count.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([id]) => byId.get(id)).filter(Boolean).slice(0, 8) as Exercise[]
+  const favs = (all ?? []).filter(e => e.favourite).sort((a, b) => a.name.localeCompare(b.name))
+  const toggleFav = (e: Exercise) => { haptic('light'); db.exercises.update(e.id, { favourite: !e.favourite }) }
+  const clear = () => { setFm([]); setFe([]); setFv([]); setFavOnly(false); setQ('') }
+  const count = (v: string[]) => v.length ? ` (${v.length})` : ''
+  const row = (e: Exercise, k: string) => {
+    const on = selected?.includes(e.id)
+    return (
+      <div key={k + e.id} className={'excard' + (on ? ' on' : '')}>
+        <button className="excard-main" aria-pressed={selected ? !!on : undefined} onClick={() => onTap(e)}>
+          {showImg && <ExerciseThumb ex={e} />}
+          <span className="main">
+            <span className="title">{e.name}</span>
+            <span className="meta">{e.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[e.equipment]}{e.custom ? ' · custom' : ''}</span>
+            <span className="tiny faint clamp1">{e.description ?? e.instructions[0] ?? ''}</span>
+          </span>
+          {selected && <span className={'tick' + (on ? ' on' : '')} aria-hidden>{on ? <Check size={16} /> : null}</span>}
+        </button>
+        {renderAction?.(e)}
+        <button className="iconbtn" aria-label={e.favourite ? `Remove ${e.name} from favourites` : `Add ${e.name} to favourites`} onClick={() => toggleFav(e)}><Star size={18} fill={e.favourite ? 'currentColor' : 'none'} style={{ color: e.favourite ? 'var(--carbs)' : 'var(--ink3)' }} /></button>
       </div>
+    )
+  }
+  const section = (title: string, xs: Exercise[]) => xs.length ? <section className="exsec" key={title}><h4 className="eyebrow">{title}</h4>{xs.map(e => row(e, title))}</section> : null
+  return (
+    <div className="exbrowser">
+      <div className="search"><Search size={18} className="faint" /><input aria-label="Search exercises" placeholder="Search name, muscle, equipment, movement" value={q} onChange={e => setQ(e.target.value)} autoFocus={autoFocus} />{q && <button className="iconbtn" aria-label="Clear search" onClick={() => setQ('')}><X size={16} /></button>}</div>
+      <div className="chips" role="toolbar" aria-label="Filters">
+        <button className="chip" aria-expanded={open === 'muscle'} aria-pressed={fm.length > 0} onClick={() => setOpen(open === 'muscle' ? null : 'muscle')}>Muscles{count(fm)}</button>
+        <button className="chip" aria-expanded={open === 'equipment'} aria-pressed={fe.length > 0} onClick={() => setOpen(open === 'equipment' ? null : 'equipment')}>Equipment{count(fe)}</button>
+        <button className="chip" aria-expanded={open === 'movement'} aria-pressed={fv.length > 0} onClick={() => setOpen(open === 'movement' ? null : 'movement')}>Movement{count(fv)}</button>
+        <button className="chip" aria-pressed={favOnly} onClick={() => setFavOnly(!favOnly)}><Star size={14} /> Favourites</button>
+        {filtering && <button className="chip" onClick={clear}>Clear all</button>}
+      </div>
+      {open === 'muscle' && <FilterChips groups={MUSCLE_FILTERS} value={fm} onChange={setFm} label="Muscles" />}
+      {open === 'equipment' && <FilterChips groups={EQUIPMENT_FILTERS} value={fe} onChange={setFe} label="Equipment" />}
+      {open === 'movement' && <FilterChips groups={MOVEMENT_FILTERS} value={fv} onChange={setFv} label="Movement" />}
+      {!all ? <Loading /> : (
+        <div className="exlist">
+          {!filtering && section('Recent', recent)}
+          {!filtering && section('Frequently used', frequent)}
+          {!filtering && section('Favourites', favs)}
+          <section className="exsec">
+            <h4 className="eyebrow">{filtering ? `${list.length} result${list.length === 1 ? '' : 's'}` : `All exercises (${list.length})`}</h4>
+            {list.map(e => row(e, 'all'))}
+            {!list.length && <p className="small muted" style={{ padding: '8px 0' }}>No exercises match. You can create your own below.</p>}
+          </section>
+          <button className="li" onClick={() => onCreate(q.trim())}><Plus size={18} /><span className="main"><span className="title">Create custom exercise{q.trim() ? ` “${q.trim()}”` : ''}</span></span></button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ExercisePicker({ onPick, onClose, title = 'Add exercise', multi }: { onPick: (ids: string[]) => void; onClose: () => void; title?: string; multi?: boolean }) {
+  const [sel, setSel] = useState<string[]>([])
+  const [creating, setCreating] = useState<string | null>(null)
+  const names = useLiveQuery(async () => new Map((await db.exercises.bulkGet(sel)).filter(Boolean).map(e => [e!.id, e!.name])), [sel.join()], new Map<string, string>())
+  if (creating != null) return <CustomExerciseSheet seedName={creating} onClose={() => setCreating(null)} onSaved={id => { setCreating(null); if (multi) setSel(s => [...s, id]); else onPick([id]) }} />
+  const footer = multi && sel.length ? (
+    <div className="seltray">
+      <div className="chips" aria-label="Selected exercises">{sel.map(id => <button key={id} className="chip sm" aria-label={`Remove ${names.get(id) ?? 'exercise'}`} onClick={() => setSel(s => s.filter(x => x !== id))}>{names.get(id) ?? '…'} <X size={12} /></button>)}</div>
+      <button className="btn primary block" onClick={() => { haptic('success'); onPick(sel) }}>Add {sel.length} exercise{sel.length === 1 ? '' : 's'}</button>
+    </div>
+  ) : undefined
+  return (
+    <Sheet title={multi && sel.length ? `${title} · ${sel.length} selected` : title} onClose={onClose} full footer={footer}>
+      <ExerciseBrowser autoFocus={false} selected={multi ? sel : undefined} onCreate={n => setCreating(n)}
+        onTap={e => { haptic('selection'); if (multi) setSel(s => (s.includes(e.id) ? s.filter(x => x !== e.id) : [...s, e.id])); else onPick([e.id]) }} />
     </Sheet>
   )
 }
@@ -61,6 +163,7 @@ export function CustomExerciseSheet({ seedName, existing, onClose, onSaved }: { 
         <NumInput label="Default rest" value={e.defaultRestSec} onChange={v => setE({ ...e, defaultRestSec: v ?? 0 })} suffix="s" min={0} max={900} />
         <NumInput label="Load increment" value={e.loadIncrementKg} onChange={v => setE({ ...e, loadIncrementKg: v })} suffix="kg" min={0} max={50} />
       </div>
+      <Field label="Movement (for filters)"><div className="row wrap">{MOVEMENT_FILTERS.map(m => { const on = (e.movement ?? []).includes(m.value as Movement); return <button key={m.value} type="button" className="chip" aria-pressed={on} onClick={() => setE({ ...e, movement: on ? (e.movement ?? []).filter(x => x !== m.value) : [...(e.movement ?? []), m.value as Movement] })}>{m.label}</button> })}</div></Field>
       <label className="row"><input type="checkbox" checked={!!e.bodyweight} onChange={x => setE({ ...e, bodyweight: x.target.checked })} /> <span className="small">Bodyweight exercise (volume includes your body weight)</span></label>
       <Field label="Technique notes (one per line)"><textarea className="input" value={(e.instructions ?? []).join('\n')} onChange={x => setE({ ...e, instructions: x.target.value.split('\n') })} /></Field>
       <button className="btn primary block" disabled={!e.name?.trim() || !e.primary!.length} onClick={save}>Save exercise</button>
@@ -68,8 +171,8 @@ export function CustomExerciseSheet({ seedName, existing, onClose, onSaved }: { 
   )
 }
 
-/** Small still of the movement (end position), or a blank tile when there's no illustration. */
+/** Small still of the movement (end position). With no fitting illustration it shows the muscles worked, never a blank tile. */
 export function ExerciseThumb({ ex }: { ex: Exercise }) {
   const p = patternFor(ex)
-  return <span className="figure-thumb" aria-hidden>{p ? <Figure id={p} size={52} still="end" label="" animate={false} fit /> : null}</span>
+  return <span className="figure-thumb" aria-hidden>{p ? <Figure id={p} size={52} still="end" label="" animate={false} fit /> : <MuscleMap primary={ex.primary} secondary={ex.secondary} size={46} />}</span>
 }

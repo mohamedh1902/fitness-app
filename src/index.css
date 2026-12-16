@@ -365,3 +365,24 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .ex-chip { flex: 0 0 92px; display: grid; justify-items: center; gap: 4px; padding: 8px 4px; border-radius: 14px; border: 1px solid var(--line); background: var(--card2); color: var(--ink); text-align: center; scroll-snap-align: start; line-height: 1.2; }
 .ex-chip .figure-thumb { background: var(--card); }
 .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* exercise browser (picker + library) */
+.exbrowser { display: grid; gap: 10px; }
+.chips.wrapline { display: flex; flex-wrap: wrap; gap: 6px; overflow: visible; }
+.chip.sm { min-height: 30px; padding: 0 11px; font-size: calc(13px * var(--fs, 1)); display: inline-flex; align-items: center; gap: 4px; }
+.exsec { display: grid; gap: 6px; margin-bottom: 10px; }
+.exsec .eyebrow { margin: 6px 2px 0; }
+.excard { display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding-right: 4px; content-visibility: auto; contain-intrinsic-size: auto 72px; transition: background calc(.15s * var(--t)), border-color calc(.15s * var(--t)); }
+.excard.on { background: var(--accent-soft); border-color: var(--accent); }
+.excard-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 10px; background: none; border: 0; text-align: left; color: inherit; }
+.excard-main .main { display: grid; gap: 2px; min-width: 0; }
+.excard-main .title { font-weight: 650; }
+.excard-main .meta { font-size: calc(13px * var(--fs, 1)); color: var(--ink2); }
+.clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tick { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line2); display: grid; place-items: center; flex-shrink: 0; }
+.tick.on { background: var(--accent); border-color: var(--accent); color: #fff; animation: pop calc(.2s * var(--t)); }
+@keyframes pop { 50% { transform: scale(1.18); } }
+.seltray { display: grid; gap: 8px; }
+.seltray .chips { max-height: 76px; overflow-y: auto; flex-wrap: wrap; display: flex; gap: 6px; }
+.figure-thumb svg { display: block; }
+.eyebrow { font-size: calc(12px * var(--fs, 1)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); }

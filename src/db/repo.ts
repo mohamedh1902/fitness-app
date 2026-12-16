@@ -8,7 +8,7 @@ import type {
 import { DEFAULT_DASHBOARD } from '../core/types'
 import { UK_UNITS } from '../core/units'
 import { db, uid, type UndoRecord } from './db'
-import { EXERCISES } from '../data/exercises'
+import { ALL_EXERCISES as EXERCISES } from '../data/library'
 
 export function defaultProfile(): Profile {
   const now = Date.now()

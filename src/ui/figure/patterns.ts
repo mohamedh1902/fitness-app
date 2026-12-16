@@ -338,6 +338,7 @@ export function breathingCue(pattern: string | undefined, category: string): str
 }
 
 /** The illustration for an exercise, if one fits. */
-export function patternFor(ex: { id: string; name: string; equipment: string; custom?: boolean }): string | undefined {
-  return EXERCISE_PATTERN[ex.id] ?? (ex.custom ? guessPattern(ex.name, ex.equipment) : undefined)
+export function patternFor(ex: { id: string; name: string; equipment: string; custom?: boolean; pattern?: string }): string | undefined {
+  const p = EXERCISE_PATTERN[ex.id] ?? (ex.pattern && PATTERNS[ex.pattern] ? ex.pattern : undefined)
+  return p ?? guessPattern(ex.name, ex.equipment)
 }

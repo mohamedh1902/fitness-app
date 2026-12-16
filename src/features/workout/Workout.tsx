@@ -15,7 +15,7 @@ import { fmtLoad, loadUnitLabel } from '../../core/units'
 import { Chart } from '../../ui/charts'
 import { Bar, Confirm, Empty, Field, NumInput, Seg, Sheet, Toggle, haptic } from '../../ui/kit'
 import { pauseProgramme, programmeProgress, resumeProgramme, upcoming } from '../../core/programme'
-import { ExercisePicker, ExerciseThumb } from './ExercisePicker'
+import { CustomExerciseSheet, ExerciseBrowser, ExercisePicker, ExerciseThumb } from './ExercisePicker'
 import LiveWorkout from './LiveWorkout'
 import ExerciseDetail from './ExerciseDetail'
 
@@ -283,8 +283,15 @@ function ProgrammeEditor() {
 
 function Library() {
   const nav = useNavigate()
-  const [picking] = useState(true)
-  return picking ? <ExercisePicker title="Exercise library" onClose={() => nav('/workout')} onPick={([id]) => nav(`/workout/exercise/${id}`)} /> : null
+  const [creating, setCreating] = useState<string | null>(null)
+  const n = useLiveQuery(() => db.exercises.count(), [], 0)
+  return (
+    <div className="page">
+      <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav('/workout')}><ChevronLeft /></button><div className="grow"><h2>Exercise library</h2><span className="tiny muted">{n} exercises</span></div><button className="btn sm" onClick={() => setCreating('')}><Plus size={16} /> Custom</button></header>
+      <ExerciseBrowser onTap={e => nav(`/workout/exercise/${e.id}`)} onCreate={q => setCreating(q)} />
+      {creating != null && <CustomExerciseSheet seedName={creating} onClose={() => setCreating(null)} onSaved={id => { setCreating(null); nav(`/workout/exercise/${id}`) }} />}
+    </div>
+  )
 }
 
 function HistoryList() {

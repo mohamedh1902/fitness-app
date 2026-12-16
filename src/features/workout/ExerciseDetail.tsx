@@ -13,7 +13,8 @@ import { Confirm, Field, Seg, Sheet, haptic } from '../../ui/kit'
 import { Figure } from '../../ui/figure/Figure'
 import { MuscleMap } from '../../ui/figure/MuscleMap'
 import { breathingCue, patternFor } from '../../ui/figure/patterns'
-import { CustomExerciseSheet } from './ExercisePicker'
+import { CustomExerciseSheet, ExerciseThumb } from './ExercisePicker'
+import { movementOf } from '../../data/library'
 
 export default function ExerciseDetail() {
   const { id } = useParams()
@@ -22,6 +23,13 @@ export default function ExerciseDetail() {
   const ex = useLiveQuery(() => db.exercises.get(id!), [id])
   const sessions = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
   const alts = useLiveQuery(async () => (ex ? (await db.exercises.bulkGet(ex.alternatives)).filter(Boolean) as Exercise[] : []), [ex], [])
+  // variations: same demonstration movement, or same main muscle and movement with different equipment
+  const variations = useLiveQuery(async () => {
+    if (!ex) return []
+    const p = patternFor(ex); const mv = movementOf(ex).join()
+    const all = await db.exercises.toArray()
+    return all.filter(o => o.id !== ex.id && !ex.alternatives.includes(o.id) && ((p && patternFor(o) === p) || (o.primary[0] === ex.primary[0] && movementOf(o).join() === mv && o.equipment !== ex.equipment))).slice(0, 8)
+  }, [ex], [] as Exercise[])
   const media = useLiveQuery(() => db.media.where('exerciseId').equals(id!).sortBy('addedAt'), [id], [] as ExerciseMedia[])
   const [edit, setEdit] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -42,7 +50,7 @@ export default function ExerciseDetail() {
       <div className="card figure-hero">
         {pat && prefs.workout.showImages
           ? <Figure id={pat} size={200} label={`Illustration of ${ex.name}`} />
-          : <div className="small muted" style={{ padding: 12 }}>{pat ? 'Exercise pictures are turned off in Personalise → Workouts.' : 'No illustration for this exercise yet. Add your own photo or a licensed video below.'}</div>}
+          : <div className="small muted" style={{ padding: 12 }}>{pat ? 'Exercise pictures are turned off in Personalise → Workouts.' : 'This movement has no drawn figure yet, so the map shows the muscles it works. You can add your own photo or a licensed video below.'}</div>}
         <MuscleMap primary={ex.primary} secondary={ex.secondary} size={130} />
       </div>
       <div className="row wrap">
@@ -70,11 +78,11 @@ export default function ExerciseDetail() {
       </div>}
       {ex.mistakes.filter(Boolean).length > 0 && <div className="card"><h3>Common mistakes</h3><ul style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 4 }}>{ex.mistakes.filter(Boolean).map(s => <li key={s}>{s}</li>)}</ul></div>}
       {alts.length > 0 && <><div className="section-title">Alternatives</div><div className="list">{alts.map(a => {
-        const ap = patternFor(a)
         return <button key={a.id} className="li" onClick={() => nav(`/workout/exercise/${a.id}`)}>
-          <span className="figure-thumb">{ap ? <Figure id={ap} size={52} still="end" label="" animate={false} fit /> : null}</span>
+          <ExerciseThumb ex={a} />
           <span className="main"><span className="title">{a.name}</span><span className="meta">{EQUIPMENT_LABEL[a.equipment]}</span></span></button>
       })}</div></>}
+      {variations.length > 0 && <><div className="section-title">Variations</div><div className="list">{variations.map(a => <button key={a.id} className="li" onClick={() => nav(`/workout/exercise/${a.id}`)}><ExerciseThumb ex={a} /><span className="main"><span className="title">{a.name}</span><span className="meta">{a.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[a.equipment]}</span></span></button>)}</div></>}
       {done.length > 0 && <><div className="section-title">History</div><div className="list">{done.slice(0, 20).map(s => {
         const sets = s.exercises.filter(e => e.exerciseId === ex.id).flatMap(e => e.sets.filter(x => x.done))
         return <button key={s.id} className="li" onClick={() => nav(`/workout/session/${s.id}`)}><span className="main"><span className="title">{s.date}</span><span className="meta">{sets.map(x => `${fmtLoad(x.kg, wu)}×${x.reps}`).join(', ')}</span></span></button>
