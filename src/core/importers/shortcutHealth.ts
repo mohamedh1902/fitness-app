@@ -25,6 +25,11 @@ const pad = (n: number) => String(n).padStart(2, '0')
 /** Parses a date/time in ISO, dd/mm/yyyy or "15 Dec 2026" forms (UK order), with an optional hh:mm. */
 export function parseWhen(v: string): { date: string; ms: number } | undefined {
   const t = v.trim().replace(/\s+at\s+/i, ' ')
+  // ISO 8601 with a time zone (e.g. 2026-12-02T02:16:59Z): convert to the phone's local day
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/.test(t)) {
+    const ms = Date.parse(t)
+    if (Number.isFinite(ms)) { const dt = new Date(ms); return { date: `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`, ms } }
+  }
   let y: number, mo: number, d: number
   let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
   if (m) { y = +m[1]; mo = +m[2]; d = +m[3] }
@@ -86,6 +91,8 @@ export function parseShortcutText(text: string): ShortcutParse {
       default: out.lines--; out.skipped.push(line)
     }
   }
+  // "in the last N days" starts mid-day, so the oldest grouped day is only partly counted: leave it out
+  if (out.activity.size > 1) out.activity.delete([...out.activity.keys()].sort()[0])
   for (const [d, iv] of sleep) well(d).sleepHours = Math.round(mergedMinutes(iv) / 6) / 10
   for (const [d, xs] of hrv) well(d).hrvMs = Math.round(xs.reduce((a, x) => a + x, 0) / xs.length)
   return out

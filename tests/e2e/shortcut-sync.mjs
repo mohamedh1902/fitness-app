@@ -5,7 +5,7 @@ await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
 await onboard(page)
 const today = new Date().toISOString().slice(0, 10)
 const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
-const data = `FITNESS-HEALTH v1\nsteps|${y}|9,120\nsteps|${today}T00:00:00+00:00|4,001\ndistance|${y}|6.4 km\nresting|${y}|57\nsleep|${y} 23:00|${today} 06:30|Core\nsleep|${y} 22:40|${today} 06:50|In Bed\nweight|${y} 07:10|176 lb`
+const data = `FITNESS-HEALTH v1\nsteps|2026-01-02|1\nsteps|${y}|9,120\nsteps|${today}T00:00:00+00:00|4,001\ndistance|${y}|6.4 km\nresting|${y}|57\nsleep|${y} 23:00|${today} 06:30|Core\nsleep|${y} 22:40|${today} 06:50|In Bed\nweight|${y} 07:10|176 lb`
 const count = () => page.evaluate(async () => { const r = indexedDB.open('fitness-app'); const db = await new Promise(res => { r.onsuccess = () => res(r.result) }); const all = s => new Promise(res => { const q = db.transaction(s).objectStore(s).getAll(); q.onsuccess = () => res(q.result) }); return { act: await all('activity'), well: await all('wellness'), w: await all('weights') } })
 await step('integrations links to the Shortcut sync', async () => {
   await page.goto(URL + '#/profile/integrations'); await page.waitForTimeout(400)
@@ -29,7 +29,7 @@ await step('paste from clipboard, preview and add', async () => {
 })
 await step('Safari link with data, own entries kept, re-sync updates', async () => {
   await page.evaluate(async (y) => { const r = indexedDB.open('fitness-app'); const db = await new Promise(res => { r.onsuccess = () => res(r.result) }); await new Promise(res => { const tx = db.transaction('activity', 'readwrite'); tx.objectStore('activity').put({ date: '2026-01-01', steps: 111, source: 'manual', updatedAt: 1 }); tx.oncomplete = res }) }, y)
-  const d2 = `steps|${y}|9,500\nsteps|2026-01-01|5000`
+  const d2 = `steps|2025-12-31|1\nsteps|${y}|9,500\nsteps|2026-01-01|5000`
   await page.goto(URL + '#/profile/data/import/shortcut?data=' + encodeURIComponent(d2)); await page.waitForTimeout(500)
   await page.getByRole('button', { name: 'Add to app' }).click(); await page.waitForTimeout(500)
   const c = await count()
