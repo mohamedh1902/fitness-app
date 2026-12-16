@@ -121,6 +121,13 @@ export async function lookupBarcode(code: string, f: Fetch = fetch, signal?: Abo
 const searchCache = new Map<string, { at: number; items: FoodItem[] }>()
 const searchTimes: number[] = []
 export const SEARCH_LIMIT_PER_MIN = 8
+/** searches left in this minute, and whether a query is already cached (costs nothing) */
+export function searchBudget(query?: string) {
+  const now = Date.now()
+  while (searchTimes.length && now - searchTimes[0] > 60_000) searchTimes.shift()
+  const hit = query ? searchCache.get(`${query.trim().toLowerCase()}|1`) : undefined
+  return { left: SEARCH_LIMIT_PER_MIN - searchTimes.length, cached: !!hit && now - hit.at < 15 * 60_000 }
+}
 
 export async function searchFoods(query: string, f: Fetch = fetch, signal?: AbortSignal, page = 1): Promise<FoodItem[]> {
   const q = query.trim()

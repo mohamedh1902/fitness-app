@@ -86,6 +86,9 @@ button.li:active, .li.tap:active { background: var(--card2); }
 .li .main { flex: 1; display: grid; gap: 1px; }
 .li .title { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .li .meta { font-size: calc(13px * var(--fs, 1)); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.li .macros { display: flex; gap: 10px; margin-top: 2px; font-style: normal; color: var(--ink3, var(--ink2)); font-variant-numeric: tabular-nums; }
+.li .macros i { font-style: normal; }
+.li .macros .p { color: var(--protein); } .li .macros .c { color: var(--carbs); } .li .macros .f { color: var(--fat); }
 .li .end { text-align: right; font-variant-numeric: tabular-nums; }
 .icon-badge { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
 

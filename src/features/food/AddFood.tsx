@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Barcode, ChefHat, Heart, History, Loader2, PenLine, Plus, Search, Sparkles, Zap, BookOpen } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { logFood, logItems, quickAdd, recentFoods, upsertFood } from '../../db/repo'
-import { lookupBarcode, offContributeUrl, searchFoods, FoodLookupError } from '../../services/openFoodFacts'
+import { lookupBarcode, offContributeUrl, searchFoods, searchBudget, FoodLookupError } from '../../services/openFoodFacts'
+import { offQuery, parseFoodQuery, rankFoods, type ParsedQuery } from '../../core/foodSearch'
+import { loadGenericFoods } from '../../data/genericFoods'
 import { normaliseSalt, sum, validatePer100 } from '../../core/nutrition'
 import type { FoodItem, MealSlot, Nutrients, Serving } from '../../core/types'
 import { MEAL_SLOTS } from '../../core/types'
@@ -17,16 +19,26 @@ type Tab = 'search' | 'recent' | 'favourites' | 'mine' | 'meals' | 'recipes'
 
 export function FoodRow({ f, onClick, sub }: { f: Pick<FoodItem, 'name' | 'brand' | 'per100' | 'basis' | 'source' | 'servings'>; onClick: () => void; sub?: string }) {
   const s = f.servings[0]
-  const kcal = s ? (f.per100.kcal * s.grams) / 100 : f.per100.kcal
+  const g = s ? s.grams : 100
+  const k = g / 100
+  const r = (v: number) => (v * k < 10 ? Math.round(v * k * 10) / 10 : Math.round(v * k))
   return (
-    <button className="li" onClick={onClick}>
+    <button className="li food-row" onClick={onClick}>
       <span className="main">
         <span className="title">{f.name}</span>
-        <span className="meta">{[f.brand, sub ?? (s ? s.label : `100 ${f.basis}`), f.source === 'ai' ? 'AI estimate' : null].filter(Boolean).join(' · ')}</span>
+        <span className="meta">{[f.brand, s ? s.label : `100 ${f.basis}`, sub, f.source === 'ai' ? 'AI estimate' : null].filter(Boolean).join(' · ')}</span>
+        <span className="macros tiny"><i className="p">P {r(f.per100.protein)}</i><i className="c">C {r(f.per100.carbs)}</i><i className="f">F {r(f.per100.fat)}</i></span>
       </span>
-      <span className="end small"><b>{Math.round(kcal)}</b> kcal</span>
+      <span className="end small"><b>{Math.round(f.per100.kcal * k)}</b> kcal</span>
     </button>
   )
+}
+
+/** Generic (CoFID / USDA) and saved foods ranked for a query; loads the reference list on first use. */
+function useGenericResults(p: ParsedQuery | null) {
+  const [foods, setFoods] = useState<FoodItem[] | null>(null)
+  useEffect(() => { if (p && !foods) loadGenericFoods().then(setFoods).catch(() => setFoods([])) }, [p, foods])
+  return useMemo(() => (p && foods ? rankFoods(p, foods, f => ({ name: f.name, boost: f.source === 'cofid' ? 3 : 0 })).slice(0, 25).map(x => x.item) : []), [p, foods])
 }
 
 /**
@@ -46,44 +58,69 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
   const [customSeed, setCustomSeed] = useState<Partial<FoodItem> | undefined>()
   const meal = initialMeal ?? 'snacks'
 
+  const parsed = useMemo(() => { const t = q.trim(); return t && !/^\d{8,14}$/.test(t) ? parseFoodQuery(t) : null }, [q])
   const local = useLiveQuery(async () => {
-    const t = q.trim().toLowerCase()
-    if (!t) return []
-    const words = t.split(/\s+/)
-    return (await db.foods.filter(f => words.every(w => `${f.name} ${f.brand ?? ''}`.toLowerCase().includes(w))).limit(20).toArray())
-      .sort((a, b) => Number(!!b.favourite) - Number(!!a.favourite))
-  }, [q], [])
+    if (!parsed) return []
+    const all = await db.foods.toArray()
+    // your own foods, recipes, favourites and foods you've used: favourites first among equals
+    return rankFoods(parsed, all, f => ({ name: f.name, brand: f.brand, boost: (f.favourite ? 12 : 0) + (f.source === 'custom' || f.source === 'recipe' ? 6 : 0) })).slice(0, 12).map(x => x.item)
+  }, [parsed], [])
+  const genericAll = useGenericResults(parsed)
+  const generic = useMemo(() => { const ids = new Set(local.map(f => f.id)); return genericAll.filter(f => !ids.has(f.id)) }, [genericAll, local])
+  const [showAllGeneric, setShowAllGeneric] = useState(false)
+  useEffect(() => setShowAllGeneric(false), [q])
   const recents = useLiveQuery(() => recentFoods(40), [], [])
   const favourites = useLiveQuery(() => db.foods.filter(f => !!f.favourite).toArray(), [], [])
   const mine = useLiveQuery(() => db.foods.where('source').equals('custom').toArray(), [], [])
   const meals = useLiveQuery(() => db.meals.toArray(), [], [])
   const recipes = useLiveQuery(() => db.foods.where('source').equals('recipe').toArray(), [], [])
 
-  // Database search runs when asked (Enter or the button), not on every keystroke: Open Food Facts
-  // allows about 10 searches a minute per device and bans search-as-you-type. Barcodes look up at once.
+  // Open Food Facts (branded products) allows about 10 searches a minute per device and asks apps not to
+  // search on every keystroke, so it runs after a pause in typing (or on Enter), only while the local
+  // limit has room, and repeats come from the cache. Filler words ("macros") are dropped first, because
+  // Open Food Facts needs every word to match; results are then re-ranked and irrelevant ones dropped.
   const [searched, setSearched] = useState('')
   const ctlRef = useRef<AbortController | null>(null)
-  const runSearch = async (raw: string) => {
+  const runSearch = async (raw: string, auto = false) => {
     const t = raw.trim()
     if (t.length < 2) return
+    const barcode = /^\d{8,14}$/.test(t)
+    const p = barcode ? null : parseFoodQuery(t)
+    const full = p ? offQuery(p) : t
+    if (p && !full) return
+    if (auto && !searchBudget(full).cached && searchBudget().left < 3) return // keep the rest for Enter
     ctlRef.current?.abort()
     const ctl = new AbortController(); ctlRef.current = ctl
     setError(''); setLoading(true); setSearched(t)
     try {
-      if (/^\d{8,14}$/.test(t)) {
+      if (barcode) {
         const f = await lookupBarcode(t, fetch, ctl.signal)
         setRemote(f ? [f] : [])
         if (!f) setError('No product with that barcode in Open Food Facts. You can create it from the label.')
-      } else setRemote(await searchFoods(t, fetch, ctl.signal))
+      } else {
+        let items = await searchFoods(full, fetch, ctl.signal)
+        const bare = offQuery(p!, false)
+        if (!items.length && bare !== full && (searchBudget(bare).cached || searchBudget().left > 2)) items = await searchFoods(bare, fetch, ctl.signal)
+        // keep the close matches: a product far below the best one only contains the word ("stock cubes")
+        const ranked = rankFoods(p!, items, f => ({ name: f.name, brand: f.brand }), 35)
+        setRemote(ranked.filter(x => x.score >= ranked[0].score - 12).map(x => x.item))
+      }
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') { setRemote([]); setError(e instanceof FoodLookupError ? e.message : 'Search failed. Your own foods still work offline.') }
+      if ((e as Error).name !== 'AbortError') { setRemote([]); setError(e instanceof FoodLookupError ? e.message : 'Product search failed. Generic foods and your own foods still work offline.') }
     } finally { if (!ctl.signal.aborted) setLoading(false) }
   }
   useEffect(() => () => ctlRef.current?.abort(), [])
   useEffect(() => { if (q.trim() !== searched) { setRemote([]); setError('') } }, [q, searched])
+  useEffect(() => {
+    const t = q.trim()
+    if (t.length < 3 || t === searched) return
+    const id = setTimeout(() => void runSearch(t, true), /^\d{8,14}$/.test(t) ? 300 : 1100)
+    return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q])
 
   const submit = async (r: DetailResult) => {
-    const saved = r.food.source === 'off' ? await upsertFood(r.food) : r.food
+    const saved = r.food.source === 'off' || r.food.source === 'cofid' || r.food.source === 'usda' ? await upsertFood(r.food) : r.food
     if (onPick) { onPick({ ...r, food: saved }); return }
     await logFood(saved, r.serving, r.count, r.meal, r.date)
     haptic('success')
@@ -91,7 +128,8 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
     setDetail(null)
   }
 
-  if (detail) return <FoodDetailSheet food={detail} mode={onPick ? 'pick' : 'add'} pickOnly={!!onPick} initial={{ meal, date }} onClose={() => setDetail(null)} onSubmit={submit} onEditFood={f => { setCustomSeed(f); setDetail(null); setSub('custom') }} />
+  const amount = parsed?.grams && detail ? { serving: { label: `1 ${detail.basis}`, grams: 1 }, count: parsed.grams } : {}
+  if (detail) return <FoodDetailSheet food={detail} mode={onPick ? 'pick' : 'add'} pickOnly={!!onPick} initial={{ meal, date, ...amount }} onClose={() => setDetail(null)} onSubmit={submit} onEditFood={f => { setCustomSeed(f); setDetail(null); setSub('custom') }} />
   // opened straight into a tool (quick action): closing it closes everything
   const back = () => (start && sub === start ? onClose() : setSub(null))
   if (sub === 'scan') return <ScanSheet onClose={back} onFound={f => { setSub(null); setDetail(f) }} onMissing={code => { setCustomSeed({ barcode: code }); setSub('custom') }} />
@@ -114,15 +152,17 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
       </div>
       <Chips value={tab} onChange={setTab} options={onPick ? tabs.filter(t => t.value !== 'meals') : tabs} label="Food lists" />
 
-      {tab === 'search' && (!q.trim() ? <Empty icon={<Search size={28} />} title="Search UK products and your foods" body="Type a food, brand or barcode number. Results come from your own foods first, then Open Food Facts." /> : <>
-        {local.length > 0 && <><div className="section-title">Your foods</div><div className="list">{local.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={f.source !== 'off' ? SOURCE_LABEL[f.source] : undefined} />)}</div></>}
-        <div className="section-title row between"><span>UK products · Open Food Facts</span>{loading && <Loader2 size={16} className="spin" aria-label="Searching" />}</div>
+      {tab === 'search' && (!q.trim() ? <Empty icon={<Search size={28} />} title="Search foods and UK products" body="Type a food the way you'd say it (“chicken breast raw”, “100g cooked basmati rice”, “tesco greek yoghurt”) or a barcode number. Your foods come first, then UK reference foods, then branded products." /> : <>
+        {local.length > 0 && <><div className="section-title">Your foods</div><div className="list">{local.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={f.source !== 'off' ? SOURCE_LABEL[f.source] : 'Open Food Facts'} />)}</div></>}
+        {generic.length > 0 && <><div className="section-title">Generic foods · UK CoFID and USDA</div><div className="list">{(showAllGeneric ? generic : generic.slice(0, 6)).map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={SOURCE_LABEL[f.source]} />)}</div>
+          {generic.length > 6 && !showAllGeneric && <button className="btn ghost block sm" onClick={() => setShowAllGeneric(true)}>Show {generic.length - 6} more generic foods</button>}</>}
+        <div className="section-title row between"><span>Branded products · Open Food Facts</span>{loading && <Loader2 size={16} className="spin" aria-label="Searching" />}</div>
         {error && <p className="note">{error}</p>}
         {searched !== q.trim() ? (
           <button className="btn block" disabled={q.trim().length < 2 || loading} onClick={() => runSearch(q)}><Search size={16} /> Search products for “{q.trim()}”</button>
         ) : loading ? <div className="list">{[0, 1, 2].map(i => <div key={i} className="li"><span className="main"><span className="sk line" style={{ width: '70%' }} /><span className="sk line" style={{ width: '40%', marginTop: 6 }} /></span></div>)}</div>
           : remote.length > 0 ? <div className="list fadein">{remote.map(f => <FoodRow key={f.barcode ?? f.id} f={f} onClick={() => setDetail(f)} />)}</div>
-          : !error && <p className="small muted" style={{ padding: '0 4px' }}>No matches. Try fewer words or a brand name, scan the barcode, or create the food.</p>}
+          : !error && <p className="small muted" style={{ padding: '0 4px' }}>No branded products matched. Try a brand name, scan the barcode, or create the food.</p>}
       </>)}
 
       {tab === 'recent' && (recents.length ? <div className="list">{recents.map(r => (

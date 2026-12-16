@@ -134,6 +134,10 @@ export async function upsertFood(f: FoodItem): Promise<FoodItem> {
     // never overwrite a user's own correction with database data
     if (existing && existing.source === 'custom' && f.source !== 'custom') return existing
     if (existing) f = { ...f, id: existing.id, favourite: existing.favourite, createdAt: existing.createdAt }
+  } else {
+    // reference foods (CoFID, USDA) have fixed ids: keep the user's favourite and first-use date
+    const existing = await db.foods.get(f.id)
+    if (existing) f = { ...f, favourite: existing.favourite, createdAt: existing.createdAt }
   }
   await db.foods.put(f)
   return f

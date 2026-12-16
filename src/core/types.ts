@@ -82,7 +82,7 @@ export interface Serving {
   grams: number // grams (or ml for liquids) in one serving
 }
 
-export type FoodSource = 'off' | 'custom' | 'cofid' | 'recipe' | 'ai' | 'quick' | 'mfp'
+export type FoodSource = 'off' | 'custom' | 'cofid' | 'usda' | 'recipe' | 'ai' | 'quick' | 'mfp'
 
 export interface FoodItem {
   id: string
