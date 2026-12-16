@@ -1,3 +1,4 @@
+import { resetScrollLock } from '../ui/kit'
 // Navigation feel: direction-aware page transitions, per-screen scroll memory, and preloading of
 // every screen so switching never shows a loading flash.
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
@@ -47,6 +48,8 @@ export function RouteTransition({ children }: { children: ReactNode }) {
     n.classList.remove('push', 'pop', 'tab'); void n.offsetWidth; n.classList.add(kind)
   }, [to, kind])
   useScrollMemory(to, kind === 'pop' || kind === 'tab')
+  // safety net: after moving to another screen with no sheet open, the page must be scrollable
+  useEffect(() => { const t = setTimeout(resetScrollLock, 450); return () => clearTimeout(t) }, [to])
   return <div ref={el} className="route">{children}</div>
 }
 

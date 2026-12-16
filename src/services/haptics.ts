@@ -74,7 +74,9 @@ let nativeTickAt = -1e9
 
 // Buttons that get a native switch on iPhone: the brief's "important" moments, not every tap.
 // Submit buttons in forms are left out (a tap on the switch wouldn't submit the form).
-export const IOS_HAPTIC_TARGETS = 'button.btn.primary, button.check, button.plusbtn, button.menubtn, button.qa, button.drawer-item, button.drawer-brand, button.switch, button[data-haptic]'
+// Small controls only. A native switch over a large button or a whole list row can catch the start of a
+// scroll on iPhone, so full-width buttons, menu rows and quick-add tiles don't get one (Phase 5 scroll fix).
+export const IOS_HAPTIC_TARGETS = 'button.check, button.plusbtn, button.menubtn, button.switch, button[data-haptic]'
 let observer: MutationObserver | null = null
 
 function addSwitch(b: Element) {

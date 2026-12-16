@@ -4,6 +4,17 @@ import { ChevronDown, ChevronUp, GripVertical, X } from 'lucide-react'
 import { haptic } from '../services/haptics'
 export { haptic }
 
+// Page scroll is locked while any sheet is open. Counted, so one sheet closing while another opens can't
+// leave the page locked or unlocked by mistake; resetScrollLock() is a safety net on navigation.
+let locks = 0
+function lockScroll(d: 1 | -1) {
+  locks = Math.max(0, locks + d)
+  document.documentElement.classList.toggle('scroll-locked', locks > 0)
+}
+export function resetScrollLock() {
+  if (!document.querySelector('[role=dialog]')) { locks = 0; document.documentElement.classList.remove('scroll-locked') }
+}
+
 export function Sheet({ title, onClose, children, full, footer, actions }: { title: ReactNode; onClose: () => void; children: ReactNode; full?: boolean; footer?: ReactNode; actions?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -26,7 +37,7 @@ export function Sheet({ title, onClose, children, full, footer, actions }: { tit
       if (ref.current && ref.current.contains(document.activeElement)) return
       ref.current?.querySelector<HTMLElement>('[autofocus], input, button:not(.iconbtn)')?.focus({ preventScroll: true })
     }, 50)
-    document.body.style.overflow = 'hidden'
+    lockScroll(+1)
     return () => {
       document.removeEventListener('keydown', onKey); clearTimeout(t)
       // Exit animation: React has already removed the sheet, so animate a lifeless copy out.
@@ -38,7 +49,7 @@ export function Sheet({ title, onClose, children, full, footer, actions }: { tit
         document.body.appendChild(ghost)
         setTimeout(() => ghost.remove(), 320)
       }
-      if (![...document.querySelectorAll('[role=dialog]')].some(d => d !== node)) document.body.style.overflow = ''
+      lockScroll(-1)
       prev?.focus?.({ preventScroll: true })
     }
  }, [])
