@@ -19,7 +19,8 @@ await step('a tap on the + switch still opens quick add', async () => {
   if (hit !== 'hapsw') throw new Error('tap lands on ' + hit)
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
   await page.locator('.qa').first().waitFor()
-  if (!(await page.locator('button.qa > input.hapsw').count())) throw new Error('quick actions have no switch')
+  // large rows and tiles have no switch: on iPhone a native switch over a big target can catch scroll gestures
+  if (await page.locator('button.qa > input.hapsw').count()) throw new Error('quick action tiles should not carry a switch')
   await page.keyboard.press('Escape'); await page.waitForTimeout(400)
 })
 await step('completing a set works through the switch', async () => {
