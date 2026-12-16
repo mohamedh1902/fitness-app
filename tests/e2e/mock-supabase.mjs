@@ -54,6 +54,39 @@ export function mockSupabase(page, { confirmEmail = true, accessTtl = 3600, stat
       if (req.method() === 'PUT' && body.password) me.hash = hash(body.password)
       return json(route, 200, pub(me))
     }
+    // 003: background Health sync. The Shortcut calls ingest_health with only the publishable key and the
+    // user's sync key; the server stores the key's hash and parks the lines in that user's inbox.
+    if (path === '/rest/v1/rpc/ingest_health') {
+      st.keys ??= new Map()
+      if (!/^[0-9a-f]{48}$/.test(body.key ?? '')) return json(route, 400, { message: 'invalid key' })
+      const h = createHash('sha256').update(body.key).digest('hex')
+      const owner = [...st.keys.entries()].find(([, k]) => k.hash === h)?.[0]
+      if (!owner) return json(route, 400, { message: 'invalid key' })
+      if (!body.lines?.trim()) return json(route, 400, { message: 'nothing to save' })
+      st.keys.get(owner).last_used_at = new Date().toISOString()
+      records.push({ user_id: owner, tbl: 'healthInbox', id: randomUUID(), data: { lines: body.lines, at: body.at_override ?? Date.now() }, deleted: false, base_at: null, updated_at: new Date(clock.t += 1).toISOString() })
+      return json(route, 200, { ok: true })
+    }
+    if (path === '/rest/v1/rpc/create_ingest_key') {
+      if (!me) return json(route, 401, {})
+      st.keys ??= new Map()
+      const k = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '').slice(0, 16)
+      st.keys.set(me.id, { hash: createHash('sha256').update(k).digest('hex'), created_at: new Date().toISOString(), last_used_at: null })
+      return json(route, 200, k)
+    }
+    if (path === '/rest/v1/ingest_keys') {
+      if (!me) return json(route, 401, {})
+      st.keys ??= new Map()
+      if (req.method() === 'DELETE') { st.keys.delete(me.id); return json(route, 204, null) }
+      const k = st.keys.get(me.id)
+      return json(route, 200, k ? [{ created_at: k.created_at, last_used_at: k.last_used_at }] : [])
+    }
+    if (path === '/rest/v1/records' && req.method() === 'DELETE') {
+      if (!me) return json(route, 401, {})
+      const tbl = u.searchParams.get('tbl')?.slice(3), id = u.searchParams.get('id')?.slice(3)
+      for (let i = records.length - 1; i >= 0; i--) if (records[i].user_id === me.id && records[i].tbl === tbl && records[i].id === id) records.splice(i, 1)
+      return json(route, 204, null)
+    }
     if (path === '/rest/v1/records') {
       if (!me) return json(route, 401, { message: 'JWT expired' })
       if (req.method() === 'POST') {

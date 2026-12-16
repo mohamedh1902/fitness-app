@@ -7,4 +7,5 @@ npx vite preview --outDir /tmp/dist-auth --port 4174 --strictPort --bypass-lock 
 trap 'kill $PREVIEW' EXIT
 sleep 2
 mkdir -p /tmp/shots-auth
-node tests/e2e/auth.mjs
+[ -z "$ONLY" ] && node tests/e2e/auth.mjs
+node tests/e2e/auto-health.mjs

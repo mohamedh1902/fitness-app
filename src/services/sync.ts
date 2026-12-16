@@ -4,6 +4,7 @@
 import { db, isUserExercise, setDirtyListener, SYNC_TABLES, untracked } from '../db/db'
 import { recordProblem } from './errors'
 import { authFetch, currentSession, onAuthChange } from './auth'
+import { INBOX_TABLE, processInbox, type InboxRow } from './healthInbox'
 
 export type SyncState = { status: 'off' | 'idle' | 'syncing' | 'error' | 'offline'; lastSync?: number; pending: number; message?: string; conflicts?: number; newClashes?: number }
 let state: SyncState = { status: 'off', pending: 0 }
@@ -108,6 +109,10 @@ async function applyRemote(rows: Remote[], pending: Set<string>) {
       await db.syncmeta.put({ t: r.tbl, k: r.id, at: r.updated_at })
     }
   })
+  // Health data parked by the background Shortcut: applied after the rows above (so a downloaded copy of a
+  // day can't overwrite it), like a normal Apple Health sync, so it uploads to other devices; then cleared
+  const inbox = rows.filter(r => r.tbl === INBOX_TABLE)
+  if (inbox.length) await processInbox(inbox as InboxRow[]).catch(e => recordProblem('sync', e))
 }
 
 /**

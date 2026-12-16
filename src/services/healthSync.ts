@@ -99,12 +99,14 @@ export async function syncHealth(timeZone: string, days = 14): Promise<SyncResul
 
 // ---- shared writers (also used by the Shortcuts sync). Rules: your own entries are never overwritten.
 
-export async function writeActivity(act: Map<string, { steps?: number; distanceKm?: number; activeKcal?: number }>) {
-  let n = 0; const now = Date.now()
+/** `at`: when the data was read from Apple Health. Data read earlier never replaces data read later. */
+export async function writeActivity(act: Map<string, { steps?: number; distanceKm?: number; activeKcal?: number }>, at = Date.now()) {
+  let n = 0
   for (const [date, v] of act) {
     const cur = await db.activity.get(date)
     if (cur && cur.source !== 'apple-health') continue // something you entered yourself wins
-    await db.activity.put({ ...(cur ?? {}), date, ...v, source: 'apple-health', updatedAt: now, importId: cur?.importId ?? SYNC_ID }); n++
+    if (cur && cur.updatedAt > at) continue // a newer reading is already here
+    await db.activity.put({ ...(cur ?? {}), date, ...v, source: 'apple-health', updatedAt: at, importId: cur?.importId ?? SYNC_ID }); n++
   }
   return n
 }

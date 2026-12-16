@@ -6,6 +6,7 @@ import { parseShortcutText, type ShortcutParse } from '../../core/importers/shor
 import { removeSynced, writeActivity, writeWeights, writeWellness } from '../../services/healthSync'
 import { Confirm, haptic } from '../../ui/kit'
 import { formatDay } from '../../core/dates'
+import { AutoHealthCard } from './AutoHealth'
 
 export const SHORTCUT_NAME = 'Fitness Health Sync'
 const LAST = 'health-shortcut:last'
@@ -69,6 +70,8 @@ export default function ShortcutSync() {
         {!typing && !parsed && <button className="btn sm ghost" onClick={() => setTyping(true)}>Paste it myself instead</button>}
         {(typing || parsed) && <textarea aria-label="Health data from the Shortcut" rows={5} value={text} onChange={e => setText(e.target.value)} placeholder="steps|2026-12-15|8532" style={{ width: '100%', marginTop: 8, fontFamily: 'monospace', fontSize: 12 }} />}
       </div>
+
+      <AutoHealthCard shortcutName={SHORTCUT_NAME} />
 
       {parsed && <div className="card" data-testid="shortcut-preview">
         <h3>Ready to add</h3>

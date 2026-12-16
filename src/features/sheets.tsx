@@ -7,6 +7,8 @@ import type { CardioSession, WellnessCheckin } from '../core/types'
 import { Field, NumInput, Scale5, Sheet, haptic } from '../ui/kit'
 import { WeightInput } from '../ui/inputs'
 import { fmtWeight } from '../core/units'
+import { currentSession } from '../services/auth'
+import { syncNow } from '../services/sync'
 
 export function WeightSheet({ onClose, date }: { onClose: () => void; date?: string }) {
   const { profile, today, toast } = useApp()
@@ -47,7 +49,9 @@ export function StepsSheet({ onClose, date }: { onClose: () => void; date?: stri
   }
   return (
     <Sheet title="Daily activity" onClose={onClose}>
-      <NumInput label="Steps" value={steps ?? row?.steps} onChange={setSteps} min={0} max={150000} autoFocus />
+      {row?.source === 'apple-health' && <p className="small muted" data-testid="steps-source">From Apple Health · read {new Date(row.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{currentSession() && <> · <button className="linkbtn" onClick={() => { void syncNow(); toast('Checking for new Health data', { undo: false }) }}>check now</button></>}. Saving here replaces it with your own number for this day.</p>}
+      {row && row.source !== 'apple-health' && row.source !== 'manual' && <p className="small muted">Imported ({row.source}). Saving here replaces it with your own number.</p>}
+      <NumInput label="Steps" value={steps ?? row?.steps} onChange={setSteps} min={0} max={150000} autoFocus={row?.source !== 'apple-health'} />
       <NumInput label="Walking + running distance" value={km ?? row?.distanceKm} onChange={setKm} suffix="km" min={0} max={300} />
       <NumInput label="Active energy (from your watch, optional)" value={kcal ?? row?.activeKcal} onChange={setKcal} suffix="kcal" min={0} max={10000} />
       <p className="tiny faint">Active energy is shown for context only. Your calorie target comes from your intake and weight trend, so exercise calories are never added on top (which would double-count them).</p>
