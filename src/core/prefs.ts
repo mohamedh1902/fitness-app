@@ -142,8 +142,9 @@ export const PALETTES: Palette[] = [
 
 const SURFACES: Record<Surface, { light: Record<string, string>; dark: Record<string, string> }> = {
   neutral: {
-    light: { bg: '#f2f2f6', card: '#ffffff', card2: '#ececf1', line: 'rgba(0,0,0,.07)', line2: 'rgba(0,0,0,.12)' },
-    dark: { bg: '#0b0c0f', card: '#16171c', card2: '#202128', line: 'rgba(255,255,255,.07)', line2: 'rgba(255,255,255,.12)' },
+    // clean and understated (MacroFactor-like): soft grey page, flat white cards; true black at night
+    light: { bg: '#f4f4f6', card: '#ffffff', card2: '#efeff3', line: 'rgba(0,0,0,.06)', line2: 'rgba(0,0,0,.11)' },
+    dark: { bg: '#000000', card: '#121214', card2: '#1c1c1f', line: 'rgba(255,255,255,.08)', line2: 'rgba(255,255,255,.13)' },
   },
   cool: {
     light: { bg: '#eef2f6', card: '#ffffff', card2: '#e4eaf1', line: 'rgba(15,35,60,.08)', line2: 'rgba(15,35,60,.14)' },

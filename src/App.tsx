@@ -74,8 +74,8 @@ function RestBar() {
   return (
     <div className="restbar" role="timer" aria-live="off" aria-label={`Rest timer ${mm} remaining`}>
       <div className="row between">
-        <span className="row" style={{ gap: 6, fontWeight: 650 }}><Timer size={18} /> <span className="num" style={{ fontSize: 22 }}>{left === 0 ? 'Go!' : mm}</span><span className="small" style={{ opacity: .7, marginLeft: 4, maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rest.label}</span></span>
-        <div className="row" style={{ gap: 6 }}>
+        <span className="row grow" style={{ gap: 6, fontWeight: 650, minWidth: 0 }}><Timer size={18} style={{ flexShrink: 0 }} /> <span className="num" style={{ fontSize: 22, flexShrink: 0 }}>{left === 0 ? 'Go!' : mm}</span><span className="small grow" style={{ opacity: .7, marginLeft: 4, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rest.label}</span></span>
+        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
           <button onClick={() => adjustRest(-15)} aria-label="Remove 15 seconds">−15</button>
           <button onClick={() => adjustRest(15)} aria-label="Add 15 seconds">+15</button>
           <button onClick={pauseRest} aria-label={rest.paused ? 'Resume rest timer' : 'Pause rest timer'}>{rest.paused ? <Play size={16} /> : <Pause size={16} />}</button>
