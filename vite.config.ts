@@ -3,9 +3,27 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// Content Security Policy for the hosted app (GitHub Pages can't send headers, so it goes in a meta tag).
+// Scripts only from the app itself; network only to the services the app actually uses.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://*.supabase.co https://api.anthropic.com https://*.openfoodfacts.org",
+  "frame-src https://www.youtube-nocookie.com",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ')
+
 export default defineConfig({
   plugins: [
     react(),
+    !process.env.ARTIFACT_PREVIEW && { name: 'csp', transformIndexHtml: (html: string) => html.replace('<meta charset="UTF-8" />', `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`) },
     // ARTIFACT_PREVIEW builds for sandboxed viewers that refuse service workers.
     !process.env.ARTIFACT_PREVIEW && VitePWA({
       registerType: 'autoUpdate',

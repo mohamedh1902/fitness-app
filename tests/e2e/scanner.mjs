@@ -8,7 +8,7 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, lo
 const page = await ctx.newPage()
 await onboard(page)
 await page.locator('.plusbtn').click()
-await page.getByRole('button', { name: /Scan barcode/ }).click()
+await page.locator('button.qa', { hasText: 'Scan barcode' }).click()
 await page.getByText(/Line the barcode up|Looking up product|The barcode was/).first().waitFor({ timeout: 10000 })
 console.log('video', await page.evaluate(() => { const v = document.querySelector('video'); return v.videoWidth + 'x' + v.videoHeight }))
 const t0 = Date.now()
