@@ -190,7 +190,7 @@ function Session({ initial }: { initial: WorkoutSession }) {
         return (
           <section key={e.key} className="card" aria-label={ex?.name} style={{ opacity: e.skipped ? 0.5 : 1, borderLeft: grouped ? '4px solid var(--accent)' : undefined }}>
             <div className="cardhead">
-              <button className="row" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', gap: 10 }} onClick={() => nav(`/workout/exercise/${e.exerciseId}`)} aria-label={`${ex?.name ?? 'Exercise'}: technique and history`}>{wp.showImages && ex && <ExerciseThumb ex={ex} />}<h3 style={{ color: 'var(--accent)' }}>{ex?.name ?? 'Unknown exercise'}</h3></button>
+              {wp.showImages && ex && <ExerciseThumb ex={ex} />}<button className="row" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', gap: 10 }} onClick={() => nav(`/workout/exercise/${e.exerciseId}`)} aria-label={`${ex?.name ?? 'Exercise'}: technique and history`}><h3 style={{ color: 'var(--accent)' }}>{ex?.name ?? 'Unknown exercise'}</h3></button>
               <div className="row" style={{ gap: 0 }}>
                 {grouped && <span className="tag accent">{e.groupKind === 'circuit' ? 'Circuit' : 'Superset'} {e.group}</span>}
                 <button className="iconbtn" aria-label={`${ex?.name} options`} onClick={() => setMenu(ei)}><MoreHorizontal size={20} /></button>

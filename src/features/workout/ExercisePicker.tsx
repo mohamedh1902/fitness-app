@@ -101,8 +101,8 @@ export function ExerciseBrowser({ selected, onTap, onCreate, autoFocus, renderAc
     const on = selected?.includes(e.id)
     return (
       <div key={k + e.id} className={'excard' + (on ? ' on' : '')}>
+        {showImg && <ExerciseThumb ex={e} />}
         <button className="excard-main" aria-pressed={selected ? !!on : undefined} onClick={() => onTap(e)}>
-          {showImg && <ExerciseThumb ex={e} />}
           <span className="main">
             <span className="title">{e.name}</span>
             <span className="meta">{e.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[e.equipment]}{e.level && e.level !== 'beginner' ? ` · ${e.level}` : ''}{e.custom ? ' · custom' : ''}</span>

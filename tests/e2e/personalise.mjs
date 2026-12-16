@@ -122,7 +122,7 @@ await step('exercise library settings: pictures toggle and favourites list', asy
 await step('navigation settings: start page and edge swipe', async () => {
   await go('/profile/personalise/navigation')
   await page.getByLabel('Open the app on').selectOption('food')
-  await page.getByRole('switch', { name: /Swipe in from the left edge/ }).waitFor()
+  await page.getByRole('switch', { name: /Swipe right to open the menu/ }).waitFor()
   await page.goto(URL); await page.waitForTimeout(800)
   if (!/#\/food/.test(page.url())) throw new Error('start page not used: ' + page.url())
   await go('/profile/personalise/navigation')

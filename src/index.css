@@ -387,6 +387,7 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .exsec .eyebrow { margin: 6px 2px 0; }
 .excard { display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding-right: 4px; content-visibility: auto; contain-intrinsic-size: auto 72px; transition: background calc(.15s * var(--t)), border-color calc(.15s * var(--t)); }
 .excard.on { background: var(--accent-soft); border-color: var(--accent); }
+.excard > .figure-thumb { margin-left: 10px; }
 .excard-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 10px; background: none; border: 0; text-align: left; color: inherit; }
 .excard-main .main { display: grid; gap: 2px; min-width: 0; }
 .excard-main .title { font-weight: 650; }

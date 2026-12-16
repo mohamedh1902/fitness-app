@@ -52,7 +52,7 @@ export default function ExerciseDetail() {
         {ex.custom && <button className="iconbtn" aria-label="Edit exercise" onClick={() => setEdit(true)}><Pencil size={18} /></button>}
       </header>
 
-      {show3d ? <DemoView ex={ex} /> : <div className="card figure-hero">
+      {show3d ? <><DemoView ex={ex} /><button className="btn sm ghost" onClick={() => setShow3d(false)}>Back to the drawing</button></> : <div className="card figure-hero">
         {pat && prefs.workout.showImages
           ? <Figure id={pat} size={200} label={`Illustration of ${ex.name}`} />
           : <div className="small muted" style={{ padding: 12 }}>{pat ? 'Exercise pictures are turned off in Personalise → Workouts.' : 'This movement has no drawn figure yet, so the map shows the muscles it works. You can add your own photo or a licensed video below.'}</div>}
@@ -89,10 +89,10 @@ export default function ExerciseDetail() {
       {ex.mistakes.filter(Boolean).length > 0 && <div className="card"><h3>Common mistakes</h3><ul style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 4 }}>{ex.mistakes.filter(Boolean).map(s => <li key={s}>{s}</li>)}</ul></div>}
       {alts.length > 0 && <><div className="section-title">Alternatives</div><div className="list">{alts.map(a => {
         return <button key={a.id} className="li" onClick={() => nav(`/workout/exercise/${a.id}`)}>
-          <ExerciseThumb ex={a} />
+          <ExerciseThumb ex={a} demo={false} />
           <span className="main"><span className="title">{a.name}</span><span className="meta">{EQUIPMENT_LABEL[a.equipment]}</span></span></button>
       })}</div></>}
-      {variations.length > 0 && <><div className="section-title">Variations</div><div className="list">{variations.map(a => <button key={a.id} className="li" onClick={() => nav(`/workout/exercise/${a.id}`)}><ExerciseThumb ex={a} /><span className="main"><span className="title">{a.name}</span><span className="meta">{a.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[a.equipment]}</span></span></button>)}</div></>}
+      {variations.length > 0 && <><div className="section-title">Variations</div><div className="list">{variations.map(a => <button key={a.id} className="li" onClick={() => nav(`/workout/exercise/${a.id}`)}><ExerciseThumb ex={a} demo={false} /><span className="main"><span className="title">{a.name}</span><span className="meta">{a.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[a.equipment]}</span></span></button>)}</div></>}
       {done.length > 0 && <><div className="section-title">History</div><div className="list">{done.slice(0, 20).map(s => {
         const sets = s.exercises.filter(e => e.exerciseId === ex.id).flatMap(e => e.sets.filter(x => x.done))
         return <button key={s.id} className="li" onClick={() => nav(`/workout/session/${s.id}`)}><span className="main"><span className="title">{s.date}</span><span className="meta">{sets.map(x => `${fmtLoad(x.kg, wu)}×${x.reps}`).join(', ')}</span></span></button>
