@@ -104,6 +104,7 @@ function ShortcutGuide() {
         <li><b>Sleep</b>: Find Health Samples, Type <i>Sleep</i>, last 14 days, no grouping. Repeat with Each: <code>sleep|</code> Start Date <code>|</code> End Date (both ISO 8601) <code>|</code> Value.</li>
         <li>After everything: <b>Combine Text</b> (Out, with New Lines), <b>Copy to Clipboard</b>, then <b>Show Notification</b> "Copied. Open Fitness and tap Paste."</li>
       </ol>
+      <p>Keep <b>Combine Text</b> and <b>Copy to Clipboard</b> as the last two actions, after every End Repeat. If a type has no data (Fitbit often doesn't send HRV), the shortcut stops with "No Samples Found": delete that section. If it says it can't share that many Health items, turn on Settings → Apps → Shortcuts → Advanced → <b>Allow Sharing Large Amounts of Data</b>.</p>
       <p>The first run asks for permission to read each kind of Health data: allow them. You can leave out any section you don't want. For one-tap use, add the Shortcut to your Home Screen or Back Tap (Settings → Accessibility → Touch → Back Tap).</p>
       <p className="tiny faint">If you use this app from Safari rather than the Home Screen icon, you can end the Shortcut with <b>Open URLs</b> to <code>https://mohamedh1902.github.io/fitness-app/#/profile/data/import/shortcut?data=</code> followed by <b>URL Encode</b> of the text; that skips pasting. The Home Screen app keeps separate data from Safari, so use whichever one you normally use.</p>
     </div>
