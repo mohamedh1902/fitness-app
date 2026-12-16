@@ -325,7 +325,7 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .shortcut { display: grid; justify-items: center; gap: 6px; padding: 10px 4px; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: calc(12px * var(--fs, 1)); font-weight: 600; text-align: center; line-height: 1.2; transition: transform .15s; }
 .shortcut:active { transform: scale(.96); }
 .scanzoom { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.45); }
-.scanzoom button { min-width: 40px; height: 32px; border-radius: 999px; border: 0; background: transparent; color: #fff; font-weight: 650; font-size: calc(13px * var(--fs, 1)); }
+.scanzoom button { min-width: 40px; height: 32px; border-radius: 999px; border: 0; background: transparent; color: #fff; font-weight: 650; font-size: calc(13px * var(--fs, 1)); display: grid; place-items: center; }
 .scanzoom button[aria-pressed=true] { background: rgba(255,255,255,.9); color: #000; }
 .li.tight { min-height: 40px; padding-top: 7px; padding-bottom: 7px; }
 .dcell[data-size=half] .card { padding: 14px; }

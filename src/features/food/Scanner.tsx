@@ -4,6 +4,7 @@ import { db } from '../../db/db'
 import type { FoodItem } from '../../core/types'
 import { lookupBarcode } from '../../services/openFoodFacts'
 import { Sheet, haptic } from '../../ui/kit'
+import { useApp } from '../../app/ctx'
 
 type Status = 'starting' | 'scanning' | 'found' | 'looking' | 'blocked' | 'denied' | 'no-camera' | 'busy' | 'insecure' | 'error'
 
@@ -26,6 +27,7 @@ const PERMISSION_HELP = isIOS
 interface Detector { detect(src: CanvasImageSource): Promise<{ rawValue: string }[]> }
 
 export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void; onFound: (f: FoodItem) => void; onMissing: (code: string) => void }) {
+  const { toast } = useApp()
   const video = useRef<HTMLVideoElement>(null)
   const [status, setStatus] = useState<Status>('starting')
   const [msg, setMsg] = useState('')
@@ -37,6 +39,7 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
   const [zoomRange, setZoomRange] = useState<null | { min: number; max: number }>(null)
   const handled = useRef(false)
   const track = useRef<MediaStreamTrack | null>(null)
+  const torchReported = useRef(false)
 
   const handle = async (code: string) => {
     if (handled.current) return
@@ -77,7 +80,7 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
         const tr = stream.getVideoTracks()[0]
         track.current = tr
         const caps = (tr.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { torch?: boolean; zoom?: { min: number; max: number }; focusMode?: string[] }
-        setTorch(caps.torch ? false : null)
+        setTorch(false); torchReported.current = !!caps.torch
         if (caps.focusMode?.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => {})
         if (caps.zoom && caps.zoom.max >= 1.5) {
           // A little optical/digital zoom lets you hold the phone further back, where it can focus.
@@ -154,10 +157,20 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt])
 
+  // Some browsers (Safari) don't report torch support but may still accept it, so always offer the button
+  // and explain if the browser refuses.
   const toggleTorch = async () => {
     const tr = track.current
     if (!tr || torch === null) return
-    try { await tr.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }); setTorch(!torch); haptic('selection') } catch { setTorch(null) }
+    try {
+      await tr.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] })
+      const on = (tr.getSettings?.() as MediaTrackSettings & { torch?: boolean }).torch
+      if (!torchReported.current && on === undefined && !torch) throw new Error('ignored')
+      setTorch(!torch); haptic('selection')
+    } catch {
+      setTorch(null)
+      toast('This browser won\'t let web apps turn on the flashlight. Find more light, or tap Use a photo instead, which opens the camera with its flash.', { undo: false })
+    }
   }
 
   const applyZoom = async (z: number) => {
@@ -184,11 +197,14 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
   const retry = <button className="btn" onClick={() => { setStatus('starting'); setAttempt(a => a + 1) }}><RefreshCw size={16} /> Try again</button>
 
   return (
-    <Sheet title="Scan barcode" onClose={onClose} actions={torch !== null && live ? <button className="iconbtn" aria-label={torch ? 'Turn torch off' : 'Turn torch on'} aria-pressed={torch} onClick={toggleTorch}>{torch ? <FlashlightOff size={20} /> : <Flashlight size={20} />}</button> : undefined}>
+    <Sheet title="Scan barcode" onClose={onClose}>
       <div className={`scanwrap${status === 'found' ? ' found' : ''}`} style={{ display: live ? 'block' : 'none' }}>
         <video ref={video} className="scan" muted playsInline autoPlay aria-label="Camera preview" />
         <div className="scanframe" aria-hidden><i /></div>
-        {zoomRange && status === 'scanning' && <div className="scanzoom" role="group" aria-label="Zoom">{[1, 2, 3].filter(z => z >= zoomRange.min && z <= zoomRange.max).map(z => <button key={z} aria-pressed={Math.abs(zoom - z) < 0.05} onClick={() => applyZoom(z)}>{z}×</button>)}</div>}
+        {status === 'scanning' && (zoomRange || torch !== null) && <div className="scanzoom" role="group" aria-label="Camera controls">
+          {torch !== null && <button aria-label={torch ? 'Turn flashlight off' : 'Turn flashlight on'} aria-pressed={torch} onClick={toggleTorch}>{torch ? <FlashlightOff size={16} /> : <Flashlight size={16} />}</button>}
+          {zoomRange && [1, 2, 3].filter(z => z >= zoomRange.min && z <= zoomRange.max).map(z => <button key={z} aria-label={`Zoom ${z}×`} aria-pressed={Math.abs(zoom - z) < 0.05} onClick={() => applyZoom(z)}>{z}×</button>)}
+        </div>}
         {status === 'starting' && <div className="scanmsg"><Loader2 className="spin" size={18} /> Starting camera…</div>}
       </div>
       {status === 'scanning' && <p className="small muted center">Line the barcode up inside the frame. Hold steady about 15–25 cm away{zoomRange ? '; use 2× or 3× if it won’t focus' : ''}.{engine && <span className="faint"> · {engine}</span>}</p>}
