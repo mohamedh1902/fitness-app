@@ -142,6 +142,15 @@ textarea.input { padding: 12px 14px; min-height: 90px; resize: vertical; }
 .fab { position: fixed; z-index: 31; right: max(16px, calc(50% - 280px + 16px)); bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 14px); width: 54px; height: 54px; border-radius: 18px; border: 0; background: var(--ink); color: var(--bg); display: grid; place-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
 
 /* sheet */
+.fab { transition: transform calc(.25s * var(--t)) cubic-bezier(.2,.9,.25,1), opacity calc(.2s * var(--t)); }
+.fab.away { transform: translateY(24px) scale(.6); opacity: 0; pointer-events: none; }
+.coach-pill { position: fixed; z-index: 31; right: max(12px, calc(50% - 280px + 12px)); max-width: min(360px, calc(100% - 24px)); bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 12px); display: flex; align-items: center; gap: 4px; background: var(--ink); color: var(--bg); border-radius: 16px; padding: 4px 4px 4px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); animation: toastin calc(.24s * var(--t)) cubic-bezier(.2,.9,.25,1); }
+.coach-pill > button.grow { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: inherit; min-height: 44px; text-align: left; font-weight: 550; min-width: 0; }
+.coach-pill .iconbtn { color: inherit; }
+.clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.action-card { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); color: var(--ink); }
+.action-card[data-status=done] { border-color: color-mix(in srgb, var(--good) 50%, transparent); }
+.action-card[data-status=dismissed] { opacity: .6; }
 .scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.38); display: flex; align-items: flex-end; justify-content: center; animation: fade calc(.2s * var(--t)) ease; }
 .sheet { width: 100%; max-width: 560px; max-height: 94dvh; background: var(--bg); border-radius: 22px 22px 0 0; display: flex; flex-direction: column; animation: up calc(.32s * var(--t)) cubic-bezier(.2,.9,.25,1); will-change: transform; padding-bottom: env(safe-area-inset-bottom); }
 .sheet.full { height: 94dvh; }

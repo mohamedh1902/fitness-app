@@ -63,7 +63,9 @@ await step('progress strength tab', async () => {
 })
 await step('assistant quick answer offline', async () => {
   await page.locator('.fab').click()
-  await sheet().getByRole('button', { name: /last time on bench press/ }).click()
+  // suggestions are page-specific now, so ask directly
+  await sheet().getByLabel('Message').fill('What did I do last time on bench press?')
+  await sheet().getByRole('button', { name: 'Send' }).click()
   await page.waitForTimeout(800)
   await shot('assistant')
   await expectText(sheet().locator('.chat'), /65 kg × 8/, 'assistant reads last bench session')

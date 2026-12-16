@@ -10,7 +10,7 @@ export type HapticLevel = 'off' | 'light' | 'normal' | 'strong'
 export type MacroKey = 'protein' | 'carbs' | 'fat'
 export type NutrientKey = 'kcal' | 'protein' | 'carbs' | 'fat' | 'fibre' | 'sugar' | 'satFat' | 'salt'
 export type TabId = 'home' | 'food' | 'workout' | 'progress' | 'profile'
-export type QuickActionId = 'food' | 'scan' | 'weight' | 'workout' | 'water' | 'steps' | 'checkin' | 'ai-food'
+export type QuickActionId = 'food' | 'scan' | 'weight' | 'workout' | 'water' | 'steps' | 'checkin' | 'ai-food' | 'coach'
 export type RangeId = '1W' | '1M' | '3M' | '6M' | '1Y'
 
 export interface DashboardCard { id: string; visible: boolean; size?: 'full' | 'half' }
@@ -38,6 +38,7 @@ export interface Prefs {
     tabOrder: TabId[] // 'home' and 'profile' are always shown
     hiddenTabs: TabId[]
     fabActions: QuickActionId[]
+    coachButton?: boolean // floating coach button (default on)
   }
   workout: {
     defaultRestSec: number

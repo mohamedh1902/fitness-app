@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { TOOL_DEFS, runTool } from './dataTools'
+import { PROPOSE_TOOL, parseAction, type CoachAction } from './coachActions'
 
 /**
  * Claude integration. The key is supplied by the user and stored only on this device.
@@ -83,26 +84,28 @@ You can read the user's own logged data through the provided tools. Rules:
 - Use tools to look up data before answering questions about the user's numbers. Never invent or guess data. If a tool shows no data, say so and suggest what to log.
 - Only Apple Health / wearables data that appears in the tools exists; never claim access to anything else.
 - Label estimates as estimates (expenditure, readiness, AI meal estimates) and explain the reasoning briefly, citing the numbers you used.
-- You cannot change targets, logs or workouts. If a change would help, recommend it and tell the user where to make it in the app.
+- You cannot change anything yourself. When the user asks you to log something, start a workout or change their calorie target, call propose_action: it shows them a card and only happens if they tap Confirm. Say it's ready to confirm, never that it's done. Never propose a target change the user didn't ask for; recommend it and let them ask.
 - Do not diagnose medical conditions or recommend supplements or medication; suggest a GP or registered dietitian for medical concerns.
 - When suggesting meals, give approximate kcal and protein per portion, respect dietary preferences, and use common UK supermarket ingredients.
 - Be concise and specific. Avoid generic motivational filler. Use short paragraphs or brief lists.`
 
 export interface ChatTurn { role: 'user' | 'assistant'; text: string }
 
-export async function coachReply(opts: { apiKey?: string; model?: string; history: ChatTurn[]; allowData?: boolean; onTool?: (name: string) => void }): Promise<string> {
+export async function coachReply(opts: { apiKey?: string; model?: string; history: ChatTurn[]; allowData?: boolean; page?: string; onTool?: (name: string) => void; onAction?: (a: CoachAction) => void }): Promise<string> {
   const c = client(opts.apiKey)
   const messages: Anthropic.Beta.BetaMessageParam[] = opts.history.slice(-16).map(t => ({ role: t.role, content: t.text }))
-  const tools = TOOL_DEFS.map(t => ({ ...t, strict: true })) as unknown as Anthropic.Beta.BetaTool[]
+  const tools = [...(opts.allowData === false ? [] : TOOL_DEFS.map(t => ({ ...t, strict: true }))), PROPOSE_TOOL] as unknown as Anthropic.Beta.BetaTool[]
+  const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: COACH_SYSTEM }]
+  if (opts.page) system.push({ type: 'text', text: `The user has this screen open right now: ${opts.page}. Use it to understand words like "this" or "here".` })
   for (let i = 0; i < 8; i++) {
     const res = await c.beta.messages.create({
       model: opts.model || DEFAULT_MODEL,
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      system: COACH_SYSTEM,
+      system,
       output_config: { effort: 'medium' },
-      ...(opts.allowData === false ? {} : { tools }),
+      tools,
       messages,
     } as Anthropic.Beta.MessageCreateParamsNonStreaming)
     if (res.stop_reason === 'refusal') return "I can't help with that one. Try asking about your food, training, weight or recovery."
@@ -112,6 +115,12 @@ export async function coachReply(opts: { apiKey?: string; model?: string; histor
       return res.content.filter(b => b.type === 'text').map(b => (b as Anthropic.Beta.BetaTextBlock).text).join('\n').trim() || '(no answer)'
     }
     const results = await Promise.all(uses.map(async u => {
+      if (u.name === PROPOSE_TOOL.name) {
+        const a = parseAction(u.input as Record<string, unknown>)
+        if (typeof a === 'string') return { type: 'tool_result' as const, tool_use_id: u.id, content: a, is_error: true }
+        opts.onAction?.(a)
+        return { type: 'tool_result' as const, tool_use_id: u.id, content: 'Shown to the user as a card with Confirm and Dismiss. It has NOT happened yet.' }
+      }
       opts.onTool?.(u.name)
       try { return { type: 'tool_result' as const, tool_use_id: u.id, content: JSON.stringify(await runTool(u.name, u.input as Record<string, unknown>)) } }
       catch (e) { return { type: 'tool_result' as const, tool_use_id: u.id, content: String((e as Error).message), is_error: true } }

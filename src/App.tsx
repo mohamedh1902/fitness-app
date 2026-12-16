@@ -97,9 +97,28 @@ function LiveBanner() {
   return <button className="livebanner" onClick={() => nav('/live')}><Dumbbell size={18} /> <span className="grow" style={{ textAlign: 'left' }}>{active.name} in progress</span><span className="num">{min} min</span></button>
 }
 
+/** True while the page is scrolling down, so the floating button gets out of the way of what's under it. */
+function useHideOnScroll() {
+  const [away, setAway] = useState(false)
+  useEffect(() => {
+    let last = window.scrollY, t: number | undefined
+    const on = () => {
+      const y = window.scrollY, nearEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 80
+      if (Math.abs(y - last) > 6) { setAway(y > last && y > 80 && !nearEnd); last = y }
+      if (nearEnd) setAway(true)
+      clearTimeout(t); t = window.setTimeout(() => setAway(false), 1600)
+    }
+    window.addEventListener('scroll', on, { passive: true })
+    return () => { window.removeEventListener('scroll', on); clearTimeout(t) }
+  }, [])
+  return away
+}
+
 function Shell() {
   const { profile, prefs } = useApp()
-  const [chat, setChat] = useState(false)
+  const [chat, setChat] = useState<'closed' | 'open' | 'min'>('closed')
+  const fabHidden = useHideOnScroll()
+  useEffect(() => { const o = () => setChat('open'); window.addEventListener('open-coach', o); return () => window.removeEventListener('open-coach', o) }, [])
   const [quick, setQuick] = useState(false)
   const loc = useLocation()
   const nav = useNavigate()
@@ -130,12 +149,12 @@ function Shell() {
         </RouteTransition>
       </Suspense>
       <Suspense fallback={null}>
-        {chat && <Assistant onClose={() => setChat(false)} />}
+        {chat !== 'closed' && <div hidden={chat === 'min' && loc.pathname.startsWith('/live')}><Assistant path={loc.pathname} minimised={chat === 'min'} onClose={() => setChat('closed')} onMinimise={() => setChat('min')} onRestore={() => setChat('open')} /></div>}
         {quick && <QuickActions onClose={() => setQuick(false)} />}
       </Suspense>
       <LiveBanner />
       <RestBar />
-      {!loc.pathname.startsWith('/live') && <button className="fab" aria-label="Open coach assistant" onClick={() => { haptic('light'); setChat(true) }}><Sparkles size={24} /></button>}
+      {!loc.pathname.startsWith('/live') && chat !== 'min' && prefs.navigation.coachButton !== false && <button className={`fab${fabHidden ? ' away' : ''}`} aria-label="Open coach assistant" tabIndex={fabHidden ? -1 : 0} onClick={() => { haptic('light'); setChat('open') }}><Sparkles size={24} /></button>}
       <div className="tabbar">
         <nav aria-label="Main" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
           {tabs.map((t, i) => {

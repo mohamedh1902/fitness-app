@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Barcode, Droplet, Dumbbell, Footprints, HeartPulse, Scale, Sparkles, Utensils } from 'lucide-react'
+import { Barcode, Droplet, Dumbbell, Footprints, HeartPulse, Scale, Sparkles, Utensils, MessageCircle } from 'lucide-react'
 import { useApp } from '../app/ctx'
 import { db } from '../db/db'
 import type { QuickActionId } from '../core/prefs'
@@ -19,6 +19,7 @@ export const QUICK_ACTIONS: Record<QuickActionId, { label: string; icon: ReactNo
   water: { label: 'Add water', icon: <Droplet size={22} />, hint: '+250 ml' },
   steps: { label: 'Log steps', icon: <Footprints size={22} />, hint: 'Steps and distance' },
   checkin: { label: 'Wellness check-in', icon: <HeartPulse size={22} />, hint: 'Sleep, energy, soreness' },
+  coach: { label: 'Ask the coach', icon: <MessageCircle size={22} />, hint: 'Questions about your data' },
 }
 
 type Open = null | 'food' | 'scan' | 'ai-food' | 'weight' | 'steps' | 'checkin'
@@ -42,6 +43,7 @@ export function useInstantAction() {
   const active = useLiveQuery(() => db.sessions.where('status').equals('active').first())
   return (id: QuickActionId) => {
     if (id === 'water') { void water.add(250); return true }
+    if (id === 'coach') { window.dispatchEvent(new Event('open-coach')); return true }
     if (id === 'workout') { haptic('medium'); nav(active ? '/live' : '/workout'); return true }
     return false
   }

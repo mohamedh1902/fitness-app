@@ -203,6 +203,9 @@ function Nav() {
             </>
           )} />
       </Section>
+      <Section title="Coach button" note="The floating button moves out of the way while you scroll. With it off, open the coach from Quick add (+) or a Today shortcut.">
+        <Toggle checked={n.coachButton !== false} onChange={v => set({ coachButton: v })} label="Show the floating coach button" />
+      </Section>
       <Section title="Today shortcuts" note="Up to four buttons at the top of Today.">
         <div className="chips wrap">{allQa.map(q => <button key={q} className="chip" aria-pressed={d.shortcuts.includes(q)} onClick={() => { haptic('selection'); setD({ shortcuts: d.shortcuts.includes(q) ? d.shortcuts.filter(x => x !== q) : [...d.shortcuts, q].slice(-4) }) }}>{QUICK_ACTIONS[q].label}</button>)}</div>
       </Section>
