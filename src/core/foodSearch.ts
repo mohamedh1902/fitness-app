@@ -44,6 +44,10 @@ export function singular(w: string) {
   return w
 }
 const words = (s: string) => normalise(s).split(' ').filter(Boolean).map(singular)
+/** the words a name is indexed and matched by (normalised, singular) */
+export const searchWords = words
+/** other ways of writing a query word ("yoghurt" -> "yogurt") */
+export const synonymsOf = (w: string) => SYN_MAP.get(w) ?? []
 
 export interface ParsedQuery { core: string[]; prep: string[]; brand: string[]; grams?: number; raw: string }
 

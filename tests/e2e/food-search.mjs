@@ -17,7 +17,7 @@ await step('generic foods appear instantly for "chicken raw macros"', async () =
   await page.goto(URL + '#/food'); await page.waitForTimeout(500)
   await page.getByRole('button', { name: /Add food to Lunch/ }).click()
   await search('chicken raw macros')
-  const gen = sheet().locator('.section-title', { hasText: 'Generic foods' }).locator('xpath=following-sibling::div[1]')
+  const gen = sheet().locator('.section-title', { hasText: /^Foods/ }).locator('xpath=following-sibling::div[1]')
   await gen.waitFor({ timeout: 3000 })
   const names = await gen.locator('.title').allInnerTexts()
   if (!names.length || !names.slice(0, 4).every(n => /chicken/i.test(n) && /raw/i.test(n))) throw new Error('top generic: ' + names.slice(0, 4).join(' | '))
@@ -34,7 +34,7 @@ await step('branded search drops filler and irrelevant products', async () => {
 })
 await step('"100g cooked basmati rice" presets 100 g and logs it', async () => {
   await search('150g cooked basmati rice')
-  const gen = sheet().locator('.section-title', { hasText: 'Generic foods' }).locator('xpath=following-sibling::div[1]')
+  const gen = sheet().locator('.section-title', { hasText: /^Foods/ }).locator('xpath=following-sibling::div[1]')
   await gen.waitFor()
   const first = gen.locator('.food-row').first()
   const name = await first.locator('.title').innerText()
@@ -49,7 +49,7 @@ await step('"100g cooked basmati rice" presets 100 g and logs it', async () => {
 await step('word order and typos: "yoghurt greek low fat", "brocoli"', async () => {
   for (const [q, re] of [['yoghurt greek low fat', /yog.*greek|greek.*yog/i], ['brocoli', /broccoli/i], ['semi skimmed milk', /milk.*semi/i]]) {
     await search(q)
-    const gen = sheet().locator('.section-title', { hasText: /Generic foods|Your foods/ }).first().locator('xpath=following-sibling::div[1]')
+    const gen = sheet().locator('.section-title', { hasText: /^Foods|Your foods/ }).first().locator('xpath=following-sibling::div[1]')
     await gen.waitFor()
     const top = await gen.locator('.title').first().innerText()
     if (!re.test(top)) throw new Error(`${q} → ${top}`)

@@ -129,6 +129,9 @@ export function searchBudget(query?: string) {
   return { left: SEARCH_LIMIT_PER_MIN - searchTimes.length, cached: !!hit && now - hit.at < 15 * 60_000 }
 }
 
+/** products asked for per page of an online search */
+export const OFF_PAGE_SIZE = 50
+
 export async function searchFoods(query: string, f: Fetch = fetch, signal?: AbortSignal, page = 1): Promise<FoodItem[]> {
   const q = query.trim()
   if (q.length < 2) return []
@@ -142,7 +145,7 @@ export async function searchFoods(query: string, f: Fetch = fetch, signal?: Abor
     throw new FoodLookupError(`That's a lot of searches in a minute. Open Food Facts allows about 10, so try again in ${wait} s. Barcode lookups still work.`, 'server')
   }
   searchTimes.push(now)
-  const params = new URLSearchParams({ search_terms: q, search_simple: '1', action: 'process', json: '1', page_size: '30', page: String(page), fields: FIELDS, sort_by: 'unique_scans_n' })
+  const params = new URLSearchParams({ search_terms: q, search_simple: '1', action: 'process', json: '1', page_size: String(OFF_PAGE_SIZE), page: String(page), fields: FIELDS, sort_by: 'unique_scans_n' })
   const data = await getJson(`${UK}/cgi/search.pl?${params}`, f, signal)
   const items = ((data.products ?? []) as OffProduct[]).map(mapProduct).filter(Boolean) as FoodItem[]
   // de-duplicate by barcode

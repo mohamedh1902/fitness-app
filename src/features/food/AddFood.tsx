@@ -5,9 +5,9 @@ import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { logFood, logItems, quickAdd, recentFoods, toggleFavourite, upsertFood } from '../../db/repo'
 import { SwipeRow } from '../../ui/SwipeRow'
-import { lookupBarcode, offContributeUrl, searchFoods, searchBudget, FoodLookupError } from '../../services/openFoodFacts'
+import { lookupBarcode, offContributeUrl, searchFoods, searchBudget, FoodLookupError, OFF_PAGE_SIZE } from '../../services/openFoodFacts'
 import { offQuery, parseFoodQuery, rankFoods, type ParsedQuery } from '../../core/foodSearch'
-import { loadGenericFoods } from '../../data/genericFoods'
+import { loadFoodDb, searchFoodDb, sameFoodKey, type DbFood } from '../../data/foodDb'
 import { normaliseSalt, sum, validatePer100 } from '../../core/nutrition'
 import type { FoodItem, MealSlot, Nutrients, Serving } from '../../core/types'
 import { MEAL_SLOTS } from '../../core/types'
@@ -35,11 +35,19 @@ export function FoodRow({ f, onClick, sub }: { f: Pick<FoodItem, 'name' | 'brand
   )
 }
 
-/** Generic (CoFID / USDA) and saved foods ranked for a query; loads the reference list on first use. */
-function useGenericResults(p: ParsedQuery | null) {
-  const [foods, setFoods] = useState<FoodItem[] | null>(null)
-  useEffect(() => { if (p && !foods) loadGenericFoods().then(setFoods).catch(() => setFoods([])) }, [p, foods])
-  return useMemo(() => (p && foods ? rankFoods(p, foods, f => ({ name: f.name, boost: f.source === 'cofid' ? 3 : 0 })).slice(0, 25).map(x => x.item) : []), [p, foods])
+/** The bundled database (generic and UK branded foods), loaded and indexed on first search. */
+function useFoodDb(active: boolean) {
+  const [ix, setIx] = useState<Awaited<ReturnType<typeof loadFoodDb>> | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { if (active && !ix) loadFoodDb().then(setIx).catch(() => setFailed(true)) }, [active, ix])
+  return { ix, failed }
+}
+const FIRST_PAGE = 15, PAGE = 20
+
+/** Online products re-ranked for the query: close matches only (a product far below the best one merely contains a word). */
+function rankRemote(p: ParsedQuery, items: FoodItem[]) {
+  const ranked = rankFoods(p, items, f => ({ name: f.name, brand: f.brand }), 35)
+  return ranked.filter(x => x.score >= ranked[0].score - 12).map(x => x.item)
 }
 
 /**
@@ -66,10 +74,23 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
     // your own foods, recipes, favourites and foods you've used: favourites first among equals
     return rankFoods(parsed, all, f => ({ name: f.name, brand: f.brand, boost: (f.favourite ? 12 : 0) + (f.source === 'custom' || f.source === 'recipe' ? 6 : 0) })).slice(0, 12).map(x => x.item)
   }, [parsed], [])
-  const genericAll = useGenericResults(parsed)
-  const generic = useMemo(() => { const ids = new Set(local.map(f => f.id)); return genericAll.filter(f => !ids.has(f.id)) }, [genericAll, local])
-  const [showAllGeneric, setShowAllGeneric] = useState(false)
-  useEffect(() => setShowAllGeneric(false), [q])
+  const { ix, failed: dbFailed } = useFoodDb(!!parsed)
+  const localKeys = useMemo(() => new Set(local.map(sameFoodKey)), [local])
+  // every bundled match, best first, without repeats of your own foods or of each other
+  const dbHits = useMemo(() => {
+    if (!ix || !parsed) return []
+    const seen = new Set(localKeys)
+    return searchFoodDb(ix, parsed).filter(h => { const k = sameFoodKey(h.food); if (seen.has(k)) return false; seen.add(k); return true }).map(h => h.food)
+  }, [ix, parsed, localKeys])
+  // nothing (or almost nothing) matched exactly: offer the closest foods instead of an empty list,
+  // e.g. a brand's product that isn't in the database -> the generic equivalent
+  const similar = useMemo(() => {
+    if (!ix || !parsed || dbHits.length + local.length >= 5) return []
+    const have = new Set([...localKeys, ...dbHits.map(sameFoodKey)])
+    return searchFoodDb(ix, parsed, { relaxed: true, min: 30 }).map(h => h.food).filter(f => !have.has(sameFoodKey(f))).slice(0, 10)
+  }, [ix, parsed, dbHits, local.length, localKeys])
+  const [shown, setShown] = useState(FIRST_PAGE)
+  useEffect(() => setShown(FIRST_PAGE), [q])
   const recents = useLiveQuery(() => recentFoods(40), [], [])
   const favourites = useLiveQuery(() => db.foods.filter(f => !!f.favourite).toArray(), [], [])
   const mine = useLiveQuery(() => db.foods.where('source').equals('custom').toArray(), [], [])
@@ -81,6 +102,9 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
   // limit has room, and repeats come from the cache. Filler words ("macros") are dropped first, because
   // Open Food Facts needs every word to match; results are then re-ranked and irrelevant ones dropped.
   const [searched, setSearched] = useState('')
+  const [remotePage, setRemotePage] = useState(1)
+  const [remoteMore, setRemoteMore] = useState(false)
+  const remoteQuery = useRef<{ full: string; p: ParsedQuery } | null>(null)
   const ctlRef = useRef<AbortController | null>(null)
   const runSearch = async (raw: string, auto = false) => {
     const t = raw.trim()
@@ -100,16 +124,30 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
         if (!f) setError('No product with that barcode in Open Food Facts. You can create it from the label.')
       } else {
         let items = await searchFoods(full, fetch, ctl.signal)
+        let used = full
         const bare = offQuery(p!, false)
-        if (!items.length && bare !== full && (searchBudget(bare).cached || searchBudget().left > 2)) items = await searchFoods(bare, fetch, ctl.signal)
-        // keep the close matches: a product far below the best one only contains the word ("stock cubes")
-        const ranked = rankFoods(p!, items, f => ({ name: f.name, brand: f.brand }), 35)
-        setRemote(ranked.filter(x => x.score >= ranked[0].score - 12).map(x => x.item))
+        if (!items.length && bare !== full && (searchBudget(bare).cached || searchBudget().left > 2)) { items = await searchFoods(bare, fetch, ctl.signal); used = bare }
+        remoteQuery.current = { full: used, p: p! }
+        setRemotePage(1); setRemoteMore(items.length >= OFF_PAGE_SIZE)
+        setRemote(rankRemote(p!, items))
       }
     } catch (e) {
       if ((e as Error).name !== 'AbortError') { setRemote([]); setError(e instanceof FoodLookupError ? e.message : 'Product search failed. Generic foods and your own foods still work offline.') }
     } finally { if (!ctl.signal.aborted) setLoading(false) }
   }
+  // next page of online products, added under the ones already shown (the list doesn't jump)
+  const moreRemote = async () => {
+    const rq = remoteQuery.current
+    if (!rq || loadingMore) return
+    setLoadingMore(true); setError('')
+    try {
+      const items = await searchFoods(rq.full, fetch, undefined, remotePage + 1)
+      setRemotePage(remotePage + 1); setRemoteMore(items.length >= OFF_PAGE_SIZE)
+      setRemote(prev => { const seen = new Set(prev.map(sameFoodKey)); return [...prev, ...rankRemote(rq.p, items).filter(f => { const k = sameFoodKey(f); return !seen.has(k) && (seen.add(k), true) })] })
+    } catch (e) { setError(e instanceof FoodLookupError ? e.message : 'Couldn\'t load more products. Check your connection and try again.') }
+    finally { setLoadingMore(false) }
+  }
+  const [loadingMore, setLoadingMore] = useState(false)
   useEffect(() => () => ctlRef.current?.abort(), [])
   useEffect(() => { if (q.trim() !== searched) { setRemote([]); setError('') } }, [q, searched])
   useEffect(() => {
@@ -120,8 +158,13 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q])
 
+  // online products not already listed from the bundled database or your foods
+  const remoteShown = useMemo(() => { const have = new Set([...localKeys, ...dbHits.map(sameFoodKey)]); return remote.filter(f => !have.has(sameFoodKey(f))) }, [remote, localKeys, dbHits])
+
   const submit = async (r: DetailResult) => {
-    const saved = r.food.source === 'off' || r.food.source === 'cofid' || r.food.source === 'usda' ? await upsertFood(r.food) : r.food
+    // a database food is saved as a plain food (without its search bookkeeping) the first time it's used
+    const { db: _db, ...plain } = r.food as DbFood
+    const saved = plain.source === 'off' || plain.source === 'cofid' || plain.source === 'usda' ? await upsertFood(plain) : plain
     if (onPick) { onPick({ ...r, food: saved }); return }
     await logFood(saved, r.serving, r.count, r.meal, r.date)
     haptic('success')
@@ -155,15 +198,25 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
 
       {tab === 'search' && (!q.trim() ? <Empty icon={<Search size={28} />} title="Search foods and UK products" body="Type a food the way you'd say it (“chicken breast raw”, “100g cooked basmati rice”, “tesco greek yoghurt”) or a barcode number. Your foods come first, then UK reference foods, then branded products." /> : <>
         {local.length > 0 && <><div className="section-title">Your foods</div><div className="list">{local.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={f.source !== 'off' ? SOURCE_LABEL[f.source] : 'Open Food Facts'} />)}</div></>}
-        {generic.length > 0 && <><div className="section-title">Generic foods · UK CoFID and USDA</div><div className="list">{(showAllGeneric ? generic : generic.slice(0, 6)).map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={SOURCE_LABEL[f.source]} />)}</div>
-          {generic.length > 6 && !showAllGeneric && <button className="btn ghost block sm" onClick={() => setShowAllGeneric(true)}>Show {generic.length - 6} more generic foods</button>}</>}
-        <div className="section-title row between"><span>Branded products · Open Food Facts</span>{loading && <Loader2 size={16} className="spin" aria-label="Searching" />}</div>
+        {dbHits.length > 0 && <>
+          <div className="section-title row between"><span>Foods</span><span className="num">{dbHits.length.toLocaleString('en-GB')} {dbHits.length === 1 ? 'match' : 'matches'}</span></div>
+          <div className="list" data-testid="db-results">{dbHits.slice(0, shown).map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={(f as DbFood).db.srcLabel} />)}</div>
+          {dbHits.length > shown && <button className="btn ghost block sm" onClick={() => setShown(shown + PAGE)}>Show more results ({(dbHits.length - shown).toLocaleString('en-GB')} more)</button>}
+        </>}
+        {!ix && !dbFailed && <div className="list" aria-label="Loading foods">{[0, 1, 2].map(i => <div key={i} className="li"><span className="main"><span className="sk line" style={{ width: '70%' }} /><span className="sk line" style={{ width: '40%', marginTop: 6 }} /></span></div>)}</div>}
+        {dbFailed && <p className="note">The food database didn't load. Your own foods and online products still work; reopen this screen to try again.</p>}
+        {ix && similar.length > 0 && <><div className="section-title">Similar foods</div><p className="tiny muted" style={{ margin: '-6px 4px 0' }}>No exact match{parsed?.brand.length ? ` for ${parsed.brand.join(' ')}` : ''}, so here are the closest foods.</p>
+          <div className="list" data-testid="similar-results">{similar.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={(f as DbFood).db.srcLabel} />)}</div></>}
+        <div className="section-title row between"><span>More products online · Open Food Facts</span>{loading && <Loader2 size={16} className="spin" aria-label="Searching" />}</div>
         {error && <p className="note">{error}</p>}
         {searched !== q.trim() ? (
           <button className="btn block" disabled={q.trim().length < 2 || loading} onClick={() => runSearch(q)}><Search size={16} /> Search products for “{q.trim()}”</button>
         ) : loading ? <div className="list">{[0, 1, 2].map(i => <div key={i} className="li"><span className="main"><span className="sk line" style={{ width: '70%' }} /><span className="sk line" style={{ width: '40%', marginTop: 6 }} /></span></div>)}</div>
-          : remote.length > 0 ? <div className="list fadein">{remote.map(f => <FoodRow key={f.barcode ?? f.id} f={f} onClick={() => setDetail(f)} />)}</div>
-          : !error && <p className="small muted" style={{ padding: '0 4px' }}>No branded products matched. Try a brand name, scan the barcode, or create the food.</p>}
+          : remoteShown.length > 0 ? <>
+            <div className="list fadein" data-testid="remote-results">{remoteShown.map(f => <FoodRow key={f.barcode ?? f.id} f={f} onClick={() => setDetail(f)} />)}</div>
+            {remoteMore && <button className="btn ghost block sm" disabled={loadingMore} onClick={() => void moreRemote()}>{loadingMore ? <Loader2 size={16} className="spin" /> : null} Show more products</button>}
+          </>
+          : !error && <p className="small muted" style={{ padding: '0 4px' }}>{remote.length ? 'Every online match is already listed above.' : 'No more products online. Try a brand name, scan the barcode, or create the food.'}</p>}
       </>)}
 
       {tab === 'recent' && (recents.length ? <div className="list">{recents.map(r => (
