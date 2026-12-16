@@ -2,7 +2,7 @@
 # Build and publish dist/ to the gh-pages branch (GitHub Pages serves it).
 set -euo pipefail
 cd "$(dirname "$0")"
-npx tsc -b && npx vite build
+npx tsc -b && npx vite build --mode pages
 touch dist/.nojekyll
 SHA=$(git rev-parse --short HEAD)
 TMP=$(mktemp -d)
