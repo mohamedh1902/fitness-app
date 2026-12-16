@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Camera, Plus, Trash2, Activity as ActivityIcon, HeartPulse } from 'lucide-react'
 import { useApp } from '../../app/ctx'
@@ -20,7 +21,10 @@ type Range = '7' | '30' | '90' | '180' | '365' | 'custom'
 
 export default function Progress() {
   const { today, prefs } = useApp()
-  const [tab, setTab] = useState<Tab>('weight')
+  const [params, setParams] = useSearchParams()
+  const TABS: Tab[] = ['weight', 'body', 'nutrition', 'strength', 'activity', 'wellness']
+  const tab: Tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'weight'
+  const setTab = (t: Tab) => setParams({ tab: t }, { replace: true })
   const [range, setRange] = useState<Range>(() => ({ '1W': '7', '1M': '30', '3M': '90', '6M': '180', '1Y': '365' } as const)[prefs.charts.defaultRange] ?? '30')
   const [custom, setCustom] = useState({ from: addDays(today, -29), to: today })
   const from = range === 'custom' ? custom.from : addDays(today, -(Number(range) - 1))

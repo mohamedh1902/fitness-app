@@ -1,9 +1,9 @@
-import { open, onboard, expectText } from './lib.mjs'
+import { open, onboard, expectText, menu } from './lib.mjs'
 const { browser, page, errs, shot, step, results } = await open()
 await onboard(page)
 const sheet = () => page.locator('[role=dialog]').last()
 await step('open food diary', async () => {
-  await page.getByRole('link', { name: 'Food' }).click()
+  await menu(page, 'Food diary')
   await page.getByRole('button', { name: 'Add food to Breakfast' }).click()
   await shot('add-sheet')
 })
@@ -66,12 +66,12 @@ await step('quick add', async () => {
   await shot('after-quick')
 })
 await step('home reflects totals', async () => {
-  await page.getByRole('link', { name: 'Today' }).click()
+  await menu(page, 'Home')
   await shot('home-after-food')
   await expectText(page.locator('.card').filter({ hasText: 'Calories' }), /1,270/, "home calories eaten (750 + 520)")
 })
 await step('search shows local food offline', async () => {
-  await page.getByRole('link', { name: 'Food' }).click()
+  await menu(page, 'Food diary')
   await page.getByRole('button', { name: 'Add food to Dinner' }).click()
   await sheet().getByLabel('Search foods, brands or barcodes').fill('overnight')
   await page.waitForTimeout(1200)

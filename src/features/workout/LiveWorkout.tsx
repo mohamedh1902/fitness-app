@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, ChevronDown, ChevronUp, Copy, Flame, Info, Link2, MoreHorizontal, Pause, Play, Plus, Repeat, Settings2, SkipForward, StickyNote, Target, Timer, Trash2, TrendingUp, Trophy, Undo2, Wrench, X } from 'lucide-react'
 import { useApp } from '../../app/ctx'
@@ -53,7 +53,9 @@ function Session({ initial }: { initial: WorkoutSession }) {
   const history = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
   const checkins = useLiveQuery(() => db.wellness.where('date').between(addDays(today, -15), today, true, true).toArray(), [today], [])
   const lowReadiness = (readiness(today, checkins).score ?? 100) < 45
-  const [picker, setPicker] = useState<null | { swap?: number }>(null)
+  const [params, setParams] = useSearchParams()
+  const [picker, setPicker] = useState<null | { swap?: number }>(() => (params.get('add') ? {} : null))
+  useEffect(() => { if (params.get('add')) setParams({}, { replace: true }) }, [params, setParams])
   const [menu, setMenu] = useState<number | null>(null)
   const [finishing, setFinishing] = useState(false)
   const [summary, setSummary] = useState<{ session: WorkoutSession; prs: PrHit[] } | null>(null)

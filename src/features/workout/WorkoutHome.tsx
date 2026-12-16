@@ -206,7 +206,7 @@ function ActiveProgramme({ p, sessions, templates, today }: { p?: Programme; ses
   )
 }
 
-function ProgrammeList({ programmes }: { programmes: Programme[] }) {
+export function ProgrammeList({ programmes }: { programmes: Programme[] }) {
   const nav = useNavigate()
   const { toast, today } = useApp()
   const [showArchived, setShowArchived] = useState(false)

@@ -10,7 +10,7 @@ export type HapticLevel = 'off' | 'light' | 'normal' | 'strong'
 export type MacroKey = 'protein' | 'carbs' | 'fat'
 export type NutrientKey = 'kcal' | 'protein' | 'carbs' | 'fat' | 'fibre' | 'sugar' | 'satFat' | 'salt'
 export type TabId = 'home' | 'food' | 'workout' | 'progress' | 'profile'
-export type QuickActionId = 'food' | 'scan' | 'weight' | 'workout' | 'water' | 'steps' | 'checkin' | 'ai-food' | 'coach' | 'search'
+export type QuickActionId = 'food' | 'scan' | 'weight' | 'workout' | 'exercise' | 'water' | 'activity' | 'quick-cal' | 'steps' | 'checkin' | 'ai-food' | 'coach' | 'search'
 export type RangeId = '1W' | '1M' | '3M' | '6M' | '1Y'
 
 export interface DashboardCard { id: string; visible: boolean; size?: 'full' | 'half' }
@@ -79,7 +79,7 @@ export function defaultPrefs(): Prefs {
   return {
     appearance: { theme: 'system', palette: 'indigo', customAccent: '#5b5bd6', surface: 'neutral', fontScale: 1, density: 'comfortable', cardStyle: 'rounded', motion: 'full', haptics: 'normal' },
     dashboard: { layout: 'stack', compact: false, shortcuts: ['food', 'scan', 'weight', 'workout'], showShortcuts: true },
-    navigation: { startPage: 'home', tabOrder: ['home', 'food', 'workout', 'progress', 'profile'], hiddenTabs: [], fabActions: ['food', 'scan', 'weight', 'workout', 'water'] },
+    navigation: { startPage: 'home', tabOrder: ['home', 'food', 'workout', 'progress', 'profile'], hiddenTabs: [], fabActions: ['food', 'scan', 'weight', 'workout', 'exercise', 'water', 'activity', 'quick-cal'] },
     workout: { defaultRestSec: 120, repMin: 8, repMax: 12, showPrevious: true, showWarmups: true, effort: 'rir', autoRest: true, timerSound: true, timerHaptic: true, layout: 'comfortable', showImages: true },
     nutrition: {
       macroOrder: ['protein', 'carbs', 'fat'], macroDisplay: 'grams', calorieDisplay: 'remaining', diaryLayout: 'detailed',
@@ -108,6 +108,8 @@ export function mergePrefs(saved: unknown): Prefs {
   const tabs = d.navigation.tabOrder
   p.navigation.tabOrder = [...new Set([...p.navigation.tabOrder.filter(t => tabs.includes(t)), ...tabs])]
   p.navigation.hiddenTabs = p.navigation.hiddenTabs.filter(t => t !== 'home' && t !== 'profile')
+  // the old five-action default becomes the new eight-action default; a customised list is kept
+  if (p.navigation.fabActions.join() === 'food,scan,weight,workout,water') p.navigation.fabActions = d.navigation.fabActions
   p.appearance.fontScale = Math.min(1.3, Math.max(0.85, Number(p.appearance.fontScale) || 1))
   return p
 }

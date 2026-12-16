@@ -40,3 +40,10 @@ export const expectText = async (loc, re, what) => {
   const t = await loc.first().innerText().catch(() => '')
   if (!re.test(t)) throw new Error(`${what}: expected ${re}, got "${t.slice(0, 160)}"`)
 }
+/** Navigate through the side menu (works from any page). */
+export async function menu(page, label) {
+  await page.evaluate(() => window.dispatchEvent(new Event('open-menu')))
+  const nav = page.getByRole('navigation', { name: 'Main menu' })
+  await nav.getByRole('button', { name: label, exact: true }).click()
+  await page.waitForTimeout(150)
+}

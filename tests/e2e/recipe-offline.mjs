@@ -1,4 +1,4 @@
-import { open, onboard, expectText, URL } from './lib.mjs'
+import { open, onboard, expectText, URL, menu } from './lib.mjs'
 const { browser, ctx, page, errs, shot, step, results } = await open()
 await onboard(page)
 await page.evaluate(async () => {
@@ -46,8 +46,8 @@ await step('works offline after first load', async () => {
   await page.reload(); await page.waitForTimeout(1000)
   await ctx.setOffline(true)
   await page.reload()
-  await page.getByRole('link', { name: 'Food' }).waitFor({ timeout: 8000 })
-  await page.getByRole('link', { name: 'Food' }).click()
+  await page.getByRole('button', { name: 'Open menu' }).waitFor({ timeout: 8000 })
+  await menu(page, 'Food diary')
   await page.waitForTimeout(500)
   await shot('offline-food')
   await expectText(page.locator('section[aria-label]').filter({ hasText: 'Chicken and rice' }), /Chicken and rice/, 'data available offline')

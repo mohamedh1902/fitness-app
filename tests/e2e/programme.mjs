@@ -1,9 +1,9 @@
 // Workout home: template programme, today's routine with exercise pictures, progress card, pause/resume.
-import { open, onboard } from './lib.mjs'
+import { open, onboard, menu } from './lib.mjs'
 const { browser, page, errs, shot, step, results } = await open({ dir: '/tmp/shots-prog' })
 await onboard(page)
 await step('install a template programme', async () => {
-  await page.getByRole('link', { name: 'Train' }).click()
+  await menu(page, 'Workouts')
   await page.getByRole('button', { name: 'Use a template' }).click()
   await page.getByRole('button', { name: /Push \/ Pull \/ Legs/ }).click()
   await page.getByText(/Week 1 of 8/).first().waitFor()

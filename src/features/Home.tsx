@@ -19,7 +19,7 @@ export function Home() {
   const { profile, today, targets, settings, prefs } = useApp()
   const nav = useNavigate()
   const [sheet, setSheet] = useState<'weight' | 'steps' | 'checkin' | null>(null)
-  const [action, setAction] = useState<Exclude<QuickActionId, 'water' | 'workout' | 'coach' | 'search'> | null>(null)
+  const [action, setAction] = useState<Exclude<QuickActionId, 'water' | 'workout' | 'exercise' | 'coach' | 'search'> | null>(null)
   const [editing, setEditing] = useState(false)
   const instant = useInstantAction()
   const dash = prefs.dashboard
@@ -172,7 +172,7 @@ export function Home() {
   }
 
   const visible = settings.dashboardCards.filter(c => c.visible && cards[c.id])
-  const runAction = (id: QuickActionId) => { haptic('light'); if (!instant(id)) setAction(id as Exclude<QuickActionId, 'water' | 'workout' | 'coach' | 'search'>) }
+  const runAction = (id: QuickActionId) => { haptic('light'); if (!instant(id)) setAction(id as Exclude<QuickActionId, 'water' | 'workout' | 'exercise' | 'coach' | 'search'>) }
   return (
     <div className="page">
       <header className="pagehead">

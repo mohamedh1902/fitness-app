@@ -1,10 +1,10 @@
 // Personalise: changes apply across the app and survive a reload.
-import { open, onboard, URL, expectText } from './lib.mjs'
+import { open, onboard, URL, expectText, menu } from './lib.mjs'
 const { browser, page, errs, shot, step, results } = await open({ dir: '/tmp/shots-pers' })
 await onboard(page)
 const go = async path => { await page.goto(URL + '#' + path); await page.waitForTimeout(400) }
 await step('open Personalise from You', async () => {
-  await page.getByRole('link', { name: 'You' }).click()
+  await menu(page, 'Settings')
   await page.getByRole('button', { name: /Personalise/ }).click()
   await page.getByRole('button', { name: /Appearance/ }).click()
 })
@@ -33,7 +33,7 @@ await step('rename breakfast, eaten display, % macros', async () => {
   await page.waitForTimeout(300)
 })
 await step('diary reflects nutrition prefs', async () => {
-  await page.getByRole('link', { name: 'Food' }).click()
+  await menu(page, 'Food diary')
   await page.getByRole('heading', { name: 'Morning' }).waitFor()
   await expectText(page.locator('.card').first(), /Eaten/, 'calorie header')
   await expectText(page.locator('.macro').first(), /%/, 'macro percent')
@@ -45,7 +45,7 @@ await step('dashboard grid + half width + shortcuts', async () => {
   await page.getByRole('button', { name: 'Two-column grid' }).click()
   await page.getByRole('button', { name: 'Size of Water' }).click()
   await page.getByRole('button', { name: 'Size of Weight' }).click()
-  await page.getByRole('link', { name: 'Today' }).click()
+  await menu(page, 'Home')
   await page.locator('.shortcuts').waitFor()
   const halves = await page.locator('.dash.grid .dcell[data-size=half]').count()
   if (halves !== 2) throw new Error('half cells ' + halves)
@@ -68,7 +68,7 @@ await step('everything persists after reload', async () => {
   const theme = await page.evaluate(() => document.documentElement.dataset.theme)
   if (theme !== 'dark') throw new Error('theme lost')
   if (await page.locator('.dash.grid .dcell[data-size=half]').count() !== 2) throw new Error('layout lost')
-  await page.getByRole('link', { name: 'Food' }).click()
+  await menu(page, 'Food diary')
   await page.getByRole('heading', { name: 'Morning' }).waitFor()
 })
 await step('workout prefs: RPE, no previous column, no auto rest', async () => {
@@ -77,7 +77,7 @@ await step('workout prefs: RPE, no previous column, no auto rest', async () => {
   await page.getByRole('switch', { name: /Show previous performance/ }).click()
   await page.getByRole('switch', { name: /Start automatically/ }).click()
   await page.waitForTimeout(300)
-  await page.getByRole('link', { name: 'Train' }).click()
+  await menu(page, 'Workouts')
   await page.getByRole('button', { name: /Start empty workout/ }).click()
   await page.getByRole('button', { name: /Add exercises/ }).click()
   const sh = page.locator('[role=dialog]').last()
@@ -102,7 +102,7 @@ await step('reset all personalisation', async () => {
   await page.getByRole('button', { name: /Reset all personalisation/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: /Reset/ }).last().click()
   await page.waitForTimeout(400)
-  await page.getByRole('link', { name: 'Food' }).click()
+  await menu(page, 'Food diary')
   await page.getByRole('heading', { name: 'Breakfast' }).waitFor()
 })
 console.log(results.join('\n')); console.log('errors:', errs)

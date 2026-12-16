@@ -1,6 +1,7 @@
 import { dueReminders, firedToday, gatherReminderData, markFired, notify } from './services/reminders'
-import { useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
-import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
+import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { MenuButton, SideMenu, useEdgeSwipe } from './app/SideMenu'
 import { Dumbbell, Home as HomeIcon, LineChart, Plus, Sparkles, User, Utensils, Timer, Pause, Play, X } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AppProvider, useApp } from './app/ctx'
@@ -99,6 +100,12 @@ function LiveBanner() {
   return <button className="livebanner" onClick={() => nav('/live')}><Dumbbell size={18} /> <span className="grow" style={{ textAlign: 'left' }}>{active.name} in progress</span><span className="num">{min} min</span></button>
 }
 
+function useMedia(q: string) {
+  const [m, setM] = useState(() => matchMedia(q).matches)
+  useEffect(() => { const mq = matchMedia(q); const on = () => setM(mq.matches); mq.addEventListener('change', on); return () => mq.removeEventListener('change', on) }, [q])
+  return m
+}
+
 /** True while the page is scrolling down, so the floating button gets out of the way of what's under it. */
 function useHideOnScroll() {
   const [away, setAway] = useState(false)
@@ -171,6 +178,12 @@ function Shell() {
   useHealthAutoSync()
   useEffect(() => { const o = () => setChat('open'); window.addEventListener('open-coach', o); return () => window.removeEventListener('open-coach', o) }, [])
   const [quick, setQuick] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const closeMenu = useCallback(() => setMenu(false), [])
+  const openMenu = useCallback(() => setMenu(true), [])
+  const desktop = useMedia('(min-width: 1024px)')
+  useEdgeSwipe(openMenu, !desktop && profile.onboarded)
+  useEffect(() => { const o = () => setMenu(true); window.addEventListener('open-menu', o); return () => window.removeEventListener('open-menu', o) }, [])
   const [search, setSearch] = useState(false)
   useEffect(() => { const o = () => setSearch(true); window.addEventListener('open-search', o); return () => window.removeEventListener('open-search', o) }, [])
   const loc = useLocation()
@@ -185,10 +198,12 @@ function Shell() {
     if (loc.pathname === '/' && sp !== 'home') nav(TAB_META[sp].to, { replace: true })
   }, [profile.onboarded, prefs.navigation.startPage, loc.pathname, nav])
   if (!profile.onboarded) return <Onboarding />
-  const tabs = prefs.navigation.tabOrder.filter(t => !prefs.navigation.hiddenTabs.includes(t))
-  const mid = Math.ceil(tabs.length / 2)
+  const root = ['/', '/food', '/workout', '/progress', '/profile'].includes(loc.pathname)
+  const onLive = loc.pathname.startsWith('/live')
   return (
-    <div className="app">
+    <div className={`app${desktop ? ' with-drawer' : ''}`} data-root={root ? '' : undefined}>
+      <SideMenu open={menu} onClose={closeMenu} desktop={desktop} />
+      {root && !desktop && <MenuButton onClick={() => setMenu(true)} />}
       <Suspense fallback={<PageSkeleton />}>
         <RouteTransition>
         <Routes>
@@ -209,15 +224,7 @@ function Shell() {
       <LiveBanner />
       <RestBar />
       {!loc.pathname.startsWith('/live') && chat !== 'min' && prefs.navigation.coachButton !== false && <button className={`fab${fabHidden ? ' away' : ''}`} aria-label="Open coach assistant" tabIndex={fabHidden ? -1 : 0} onClick={() => { haptic('light'); setChat('open') }}><Sparkles size={24} /></button>}
-      <div className="tabbar">
-        <nav aria-label="Main" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
-          {tabs.map((t, i) => {
-            const m = TAB_META[t]
-            const link = <NavLink key={t} to={m.to} end={m.end} onClick={() => { if (!(m.end ? loc.pathname === m.to : loc.pathname.startsWith(m.to))) haptic('selection') }}>{m.icon}{m.label}</NavLink>
-            return i === mid - 1 ? [link, <button key="plus" className="tabplus" aria-label="Quick add" onClick={() => { haptic('light'); setQuick(true) }}><Plus size={26} /></button>] : link
-          })}
-        </nav>
-      </div>
+      {!onLive && <button className={`plusbtn${quick ? ' open' : ''}`} aria-label="Quick add" aria-expanded={quick} onClick={() => { haptic('light'); setQuick(true) }}><Plus size={28} /></button>}
     </div>
   )
 }

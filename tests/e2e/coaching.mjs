@@ -1,4 +1,4 @@
-import { open, onboard, expectText, URL } from './lib.mjs'
+import { open, onboard, expectText, URL, menu } from './lib.mjs'
 const { browser, page, errs, shot, step, results } = await open()
 await onboard(page)
 // Seed 35 days of history straight into IndexedDB: 2,200 kcal a day while the scale drops ~0.35 kg a week,
@@ -27,7 +27,7 @@ await step('log today weight from home', async () => {
   await shot('home-after-weight')
 })
 await step('progress weight tab has trend', async () => {
-  await page.getByRole('link', { name: 'Progress' }).click()
+  await menu(page, 'Progress')
   await page.waitForTimeout(500)
   await shot('progress-weight')
   await expectText(page.locator('.page'), /Trend/i, 'trend shown')

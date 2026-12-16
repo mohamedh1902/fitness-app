@@ -16,7 +16,7 @@ import { Confirm, Empty, Field, NumInput, Seg, SortableList, haptic } from '../.
 import { CustomExerciseSheet, ExerciseBrowser, ExercisePicker, ExerciseThumb } from './ExercisePicker'
 import LiveWorkout from './LiveWorkout'
 import ExerciseDetail from './ExerciseDetail'
-import WorkoutHome from './WorkoutHome'
+import WorkoutHome, { ProgrammeList } from './WorkoutHome'
 import ProgrammeBuilder, { ProgrammeRedirect } from './ProgrammeBuilder'
 import MuscleAnalytics from './MuscleAnalytics'
 import { estMinutes, useLib } from './shared'
@@ -28,6 +28,7 @@ export default function Workout() {
       <Route path="programme" element={<ProgrammeRedirect />} />
       <Route path="programme/:id" element={<ProgrammeBuilder />} />
       <Route path="muscles" element={<MuscleAnalytics />} />
+      <Route path="programmes" element={<ProgrammesPage />} />
       <Route path="library" element={<Library />} />
       <Route path="exercise/:id" element={<ExerciseDetail />} />
       <Route path="history" element={<HistoryList />} />
@@ -139,6 +140,17 @@ function RoutineBuilder() {
       <button className="btn block" onClick={() => setPicker({})}><Plus size={18} /> Add exercises</button>
       <Field label="Workout notes"><textarea className="input" value={t.notes ?? ''} onChange={e => setT({ ...t, notes: e.target.value })} /></Field>
       {picker && <ExercisePicker multi={picker.swap == null} title={picker.swap != null ? 'Swap exercise' : 'Add exercises'} onClose={() => setPicker(null)} onPick={add} />}
+    </div>
+  )
+}
+
+function ProgrammesPage() {
+  const nav = useNavigate()
+  const programmes = useLiveQuery(() => db.programmes.toArray(), [], [])
+  return (
+    <div className="page">
+      <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav('/workout')}><ChevronLeft /></button><h2 className="grow">Training programmes</h2></header>
+      <ProgrammeList programmes={programmes} />
     </div>
   )
 }

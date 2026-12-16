@@ -1,9 +1,9 @@
-import { open, onboard, expectText } from './lib.mjs'
+import { open, onboard, expectText, menu } from './lib.mjs'
 const { browser, page, errs, shot, step, results } = await open()
 await onboard(page)
 const sheet = () => page.locator('[role=dialog]').last()
 async function session(kg, reps, label) {
-  await page.getByRole('link', { name: 'Train' }).click()
+  await menu(page, 'Workouts')
   await page.getByRole('button', { name: /Start empty workout/ }).click()
   await page.getByRole('button', { name: /Add exercises/ }).click()
   await sheet().getByLabel('Search exercises').fill(process.env.EX ?? 'bench press')
@@ -30,7 +30,7 @@ await step('first session logs and saves', async () => { await session(60, 8, 's
 await step('first session summary', async () => { await expectText(page.locator('.page'), /Personal records|No new records/, 'summary') })
 await step('back to train', async () => { await page.getByRole('button', { name: 'Done' }).click() })
 await step('second session shows previous and PR', async () => {
-  await page.getByRole('link', { name: 'Train' }).click()
+  await menu(page, 'Workouts')
   await page.getByRole('button', { name: /Start empty workout/ }).click()
   await page.getByRole('button', { name: /Add exercises/ }).click()
   await sheet().getByLabel('Search exercises').fill('bench press')
@@ -51,13 +51,13 @@ await step('second session shows previous and PR', async () => {
   await page.getByRole('button', { name: 'Done' }).click()
 })
 await step('train dashboard stats', async () => {
-  await page.getByRole('link', { name: 'Train' }).click()
+  await menu(page, 'Workouts')
   await page.waitForTimeout(400)
   await shot('train-dash')
   await expectText(page.locator('.grid3.card'), /2/, 'sessions this week')
 })
 await step('progress strength tab', async () => {
-  await page.getByRole('link', { name: 'Progress' }).click()
+  await menu(page, 'Progress')
   await page.getByRole('button', { name: 'Strength' }).click().catch(async () => page.getByText('Strength').first().click())
   await shot('progress-strength')
 })

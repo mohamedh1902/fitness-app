@@ -7,7 +7,7 @@
   --good: #2fa46c; --warn: #e2a400; --bad: #e5484d;
   --r: 18px; --r2: 12px; --gap: 12px; --pad: 16px; --t: 1; --dist: 1; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
-  --tab-h: 64px;
+  --tab-h: 72px;
 }
 :root[data-theme=dark] {
   --bg: #0b0c0f; --bg2: #121318; --card: #16181d; --card2: #1d2027; --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.13);
@@ -431,3 +431,35 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .actionbar::-webkit-scrollbar { display: none; }
 .actionbar .chip { scroll-snap-align: start; flex-shrink: 0; }
 .suggest { display: flex; gap: 8px; align-items: center; justify-content: space-between; background: var(--accent-soft); border-radius: 12px; padding: 8px 10px; flex-wrap: wrap; }
+
+/* side menu */
+.menubtn { position: fixed; z-index: 32; top: calc(env(safe-area-inset-top) + 10px); left: max(10px, calc(50% - 280px + 10px)); width: 42px; height: 42px; border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); color: var(--ink); display: grid; place-items: center; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+.menubtn:active { transform: scale(.94); }
+.app[data-root] .page > .pagehead:first-child { padding-left: 50px; min-height: 44px; }
+.with-drawer .page > .pagehead:first-child { padding-left: 0; }
+.drawer-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,.38); opacity: 0; pointer-events: none; transition: opacity calc(.25s * var(--t)); }
+.drawer-scrim.on { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; z-index: 71; top: 0; bottom: 0; left: 0; width: min(84vw, 320px); background: var(--bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); transform: translateX(-102%); transition: transform calc(.3s * var(--t)) cubic-bezier(.2,.9,.25,1); box-shadow: 8px 0 30px rgba(0,0,0,.18); touch-action: pan-y; }
+.drawer.open { transform: none; }
+.drawer.docked { box-shadow: none; z-index: 20; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 6px 20px; }
+.drawer-brand { font-weight: 800; font-size: calc(20px * var(--fs, 1)); }
+.drawer-body { overflow-y: auto; padding: 4px 10px 24px; display: grid; gap: 6px; overscroll-behavior: contain; }
+.drawer-group { display: grid; gap: 1px; }
+.drawer-heading { display: flex; align-items: center; justify-content: space-between; background: none; border: 0; padding: 10px 10px 4px; font-size: calc(12px * var(--fs, 1)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); }
+.drawer-item { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 0; background: none; color: var(--ink); font-weight: 550; font-size: calc(15px * var(--fs, 1)); text-align: left; }
+.drawer-item svg { color: var(--ink2); flex: none; }
+.drawer-item:hover { background: var(--card); }
+.drawer-item[aria-current=page] { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.drawer-item[aria-current=page] svg { color: var(--accent); }
+@media (min-width: 1024px) {
+  .app.with-drawer { max-width: none; margin: 0; padding-left: 320px; }
+  .app.with-drawer > .page, .app.with-drawer .page { max-width: 760px; margin: 0 auto; }
+  .with-drawer .plusbtn { left: calc(50% + 160px); }
+}
+/* centred quick-add button */
+.plusbtn { position: fixed; z-index: 33; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 14px); width: 58px; height: 58px; margin-left: -29px; border-radius: 20px; border: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 40%, transparent), 0 2px 6px rgba(0,0,0,.12); animation: plusin calc(.4s * var(--t)) cubic-bezier(.2,1.4,.4,1); transition: transform calc(.2s * var(--t)) cubic-bezier(.2,.9,.25,1); }
+.plusbtn:active { transform: scale(.9); }
+.plusbtn svg { transition: transform calc(.25s * var(--t)) cubic-bezier(.2,.9,.25,1); }
+.plusbtn.open svg { transform: rotate(45deg); }
+@keyframes plusin { from { transform: scale(.6); opacity: 0; } }
