@@ -51,7 +51,12 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',
         // Food lookups are live data: always go to the network, never serve a stale cached answer.
-        runtimeCaching: [{ urlPattern: /openfoodfacts\.org/, handler: 'NetworkOnly' }],
+        runtimeCaching: [
+          { urlPattern: /openfoodfacts\.org/, handler: 'NetworkOnly' },
+          // Large static data fetched only when needed (the food database shards and the 3D body): kept after
+          // the first download, refreshed in the background when a new build changes them.
+          { urlPattern: /\/(fooddb|figure)\/[^?]+$/, handler: 'StaleWhileRevalidate', options: { cacheName: 'static-data', expiration: { maxEntries: 80 } } },
+        ],
       },
     }),
   ],

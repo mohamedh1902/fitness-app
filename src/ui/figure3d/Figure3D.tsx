@@ -12,9 +12,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GROUND, L, poseAt, type Pattern, type Pt, type Skeleton } from '../figure/engine'
 import { PATTERNS } from '../figure/patterns'
 import type { Muscle } from '../../core/types'
+import { BONES, REGIONS, type Region } from './body'
+import { decodeBody, type PackedBody } from './bodyFile'
+import { Rig, type Joints3 } from './rig'
 
 type View = 'front' | 'side' | 'back'
-type Region = 'chest' | 'abs' | 'upperBack' | 'lowerBack' | 'shoulder' | 'upperArmF' | 'upperArmB' | 'forearm' | 'glutes' | 'thighF' | 'thighB' | 'thighIn' | 'calf'
 
 const REGION_OF: Record<Muscle, Region[]> = {
   chest: ['chest'], 'front-delts': ['shoulder'], 'side-delts': ['shoulder'], 'rear-delts': ['shoulder'],
@@ -33,7 +35,13 @@ const lift = (view: Pattern['view'], p: Pt, lateral = 0, depth = 0) => view === 
   ? new THREE.Vector3(lateral, GROUND - p[1], p[0] - 100)
   : new THREE.Vector3(p[0] - 100, GROUND - p[1], depth)
 
-interface Joints3 { head: THREE.Vector3; neck: THREE.Vector3; sc: THREE.Vector3; hip: THREE.Vector3; arms: { s: THREE.Vector3; e: THREE.Vector3; h: THREE.Vector3 }[]; legs: { h: THREE.Vector3; k: THREE.Vector3; a: THREE.Vector3; toe: THREE.Vector3 }[] }
+// The body mesh is built offline (scripts/build-body.mts) and downloaded once, then kept by the service worker.
+let bodyPromise: Promise<PackedBody> | null = null
+export function loadBody() {
+  bodyPromise ??= fetch(`${import.meta.env.BASE_URL}figure/body.bin`).then(r => { if (!r.ok) throw new Error(`body ${r.status}`); return r.arrayBuffer() }).then(decodeBody)
+  bodyPromise.catch(() => { bodyPromise = null })
+  return bodyPromise
+}
 
 function toJoints(sk: Skeleton, pt: Pattern): Joints3 {
   const v = pt.view
@@ -82,7 +90,7 @@ function buildProps(pt: Pattern, mat: THREE.Material, metal: THREE.Material) {
       if (touching) {
         const nx = -Math.cos(a), ny = -Math.sin(a) // unit normal to the pad
         const side = (sk0.hip[0] - s2[0]) * nx + (sk0.hip[1] - s2[1]) * ny
-        const k = side > 0 ? -1 : 1, off = 7
+        const k = side > 0 ? -1 : 1, off = 10 // the body's back surface sits about 10 cm behind the spine line
         s2 = [s2[0] + nx * off * k, s2[1] + ny * off * k]; e2 = [e2[0] + nx * off * k, e2[1] + ny * off * k]
       }
       const start = lift('side', s2); const end = lift('side', e2)
@@ -145,7 +153,8 @@ export default function Figure3D({ patternId, primary, secondary, label, onFallb
     controls.minDistance = fit * 0.45; controls.maxDistance = fit * 2.2
     const setCam = (v: View) => {
       const d = fit
-      camera.position.set(centre.x + (v === 'side' ? d : 0), centre.y + d * 0.18, centre.z + (v === 'front' ? d : v === 'back' ? -d : d * 0.08))
+      // side is turned 25° towards the front so the near plate or arm doesn't hide the body
+      camera.position.set(centre.x + (v === 'side' ? d * 0.906 : 0), centre.y + d * 0.18, centre.z + (v === 'front' ? d : v === 'back' ? -d : d * 0.423))
       controls.update()
     }
     setCam(view)
@@ -153,32 +162,50 @@ export default function Figure3D({ patternId, primary, secondary, label, onFallb
     state.current.replay = () => { state.current.phase = 0 }
 
     scene.add(new THREE.HemisphereLight(dark ? 0x8899bb : 0xffffff, dark ? 0x111122 : 0x99aabb, 1.6))
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(120, 260, 200); scene.add(sun)
+    const sun = new THREE.DirectionalLight(0xffffff, 1.7); sun.position.set(90, 300, 160)
+    sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6
+    Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 50, far: 600 })
+    sun.target.position.copy(centre); scene.add(sun, sun.target)
+    const rim = new THREE.DirectionalLight(dark ? 0x99aaff : 0xffffff, 0.6); rim.position.set(-160, 120, -200); scene.add(rim)
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap
     const floor = new THREE.Mesh(new THREE.CircleGeometry(130, 48), new THREE.MeshStandardMaterial({ color: dark ? 0x23252d : 0xe7e8ee, roughness: 1 }))
-    floor.rotation.x = -Math.PI / 2; scene.add(floor)
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor)
 
-    const skin = new THREE.MeshStandardMaterial({ color: dark ? 0xb9bccb : 0x8d93a6, roughness: 0.6 })
-    const prim = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.45, emissive: accent, emissiveIntensity: 0.25 })
-    const sec = new THREE.MeshStandardMaterial({ color: accent.clone().lerp(new THREE.Color(dark ? 0xb9bccb : 0x8d93a6), 0.55), roughness: 0.55 })
+    const skinCol = new THREE.Color(dark ? 0xb9bccb : 0x9a9fb0)
+    const primCol = accent.clone(), secCol = accent.clone().lerp(skinCol, 0.55)
+    const skin = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, metalness: 0.02 })
     const propMat = new THREE.MeshStandardMaterial({ color: dark ? 0x3a3d48 : 0x50566a, roughness: 0.8 })
     const metal = new THREE.MeshStandardMaterial({ color: 0x9aa0ad, metalness: 0.7, roughness: 0.35 })
     const plate = new THREE.MeshStandardMaterial({ color: 0x2a2c33, roughness: 0.6 })
 
-    const regionMat = (r: Region) => {
-      if (primary.some(m => REGION_OF[m]?.includes(r))) return prim
-      if (secondary.some(m => REGION_OF[m]?.includes(r))) return sec
-      return skin
+    const regionCol = (r: Region | null) => {
+      if (!r || !state.current.muscles) return skinCol
+      if (primary.some(m => REGION_OF[m]?.includes(r))) return primCol
+      if (secondary.some(m => REGION_OF[m]?.includes(r))) return secCol
+      return skinCol
     }
-    const mats = new Map<THREE.Mesh, Region | null>()
-    const limb = (r: number, region: Region | null) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, 1, 14), skin); mats.set(m, region); scene.add(m); return m }
-    const ball = (r: number, region: Region | null = null) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), skin); mats.set(m, region); scene.add(m); return m }
-    const head = ball(9), neck = limb(3.2, null)
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(1, 1, 6, 16), skin); scene.add(torso); mats.set(torso, null)
-    // muscle panels on the torso: chest and abs in front, upper and lower back behind
-    const panel = (region: Region) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), skin); mats.set(m, region); scene.add(m); return m }
-    const chest = panel('chest'), abs = panel('abs'), upperBack = panel('upperBack'), lowerBack = panel('lowerBack'), glutes = [panel('glutes'), panel('glutes')]
-    const arms = [0, 1].map(() => ({ sh: ball(5.4, 'shoulder'), ua: limb(4.2, 'upperArmF'), uaB: limb(3.2, 'upperArmB'), el: ball(3.4), fa: limb(3.4, 'forearm'), hand: ball(3.2) }))
-    const legs = [0, 1].map(() => ({ th: limb(6.4, 'thighF'), thB: limb(5.2, 'thighB'), thIn: limb(4.4, 'thighIn'), kn: ball(4.6), sh: limb(4.6, 'calf'), ft: limb(2.6, null), an: ball(3) }))
+    // the body: one skinned mesh, posed by a matrix per bone (rig.ts)
+    const rig = new Rig()
+    const bones = BONES.map(() => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; return b })
+    let body: THREE.SkinnedMesh | null = null, colours: THREE.BufferAttribute | null = null, regions: Uint8Array | null = null
+    let disposed = false
+    loadBody().then(pb => {
+      if (disposed) return
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(pb.positions, 3))
+      g.setAttribute('normal', new THREE.BufferAttribute(pb.normals, 3))
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(pb.skinIndex, 4))
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(pb.skinWeight, 4))
+      colours = new THREE.BufferAttribute(new Float32Array(pb.region.length * 3), 3)
+      g.setAttribute('color', colours)
+      g.setIndex(new THREE.BufferAttribute(pb.indices, 1))
+      regions = pb.region
+      body = new THREE.SkinnedMesh(g, skin)
+      body.frustumCulled = false; body.castShadow = true
+      body.bind(new THREE.Skeleton(bones, BONES.map(() => new THREE.Matrix4())), new THREE.Matrix4())
+      scene.add(body)
+      paint()
+    }).catch(() => { if (!disposed) onFallback?.() })
     scene.add(buildProps(pt, propMat, metal))
     // moving props
     const bb = pt.props?.some(p => p.t === 'barbell'), dbs = pt.props?.some(p => p.t === 'dumbbell'), kb = pt.props?.some(p => p.t === 'kettlebell')
@@ -202,38 +229,9 @@ export default function Figure3D({ patternId, primary, secondary, label, onFallb
 
     const pose = (phase: number) => {
       const j = toJoints(poseAt(pt, phase), pt)
-      head.position.copy(j.head); placeBetween(neck, j.neck, j.sc)
-      // torso: capsule from hip centre to shoulder centre, oval in cross-section
-      placeBetween(torso, j.hip, j.sc)
-      const tl = j.hip.distanceTo(j.sc)
-      torso.scale.set(12.5, tl / 3.4, 8)
-      // body axes: up along the spine, left-right across the shoulders
-      const upv = new THREE.Vector3().subVectors(j.sc, j.hip).normalize()
-      const across = new THREE.Vector3().subVectors(j.arms[1].s, j.arms[0].s).normalize()
-      const fwd = new THREE.Vector3().crossVectors(across, upv).normalize()
-      if (pt.view === 'front') fwd.set(0, 0, 1)
-      const at = (t: number, f: number) => new THREE.Vector3().copy(j.hip).addScaledVector(upv, tl * t).addScaledVector(fwd, f)
-      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, upv, fwd))
-      for (const [m, t, f, sx, sy, sz] of [[chest, 0.8, 6.2, 12, 7, 3.4], [abs, 0.42, 6.4, 8.5, 11, 3], [upperBack, 0.76, -6.4, 13, 10, 3.6], [lowerBack, 0.32, -6.2, 9, 8, 3]] as [THREE.Mesh, number, number, number, number, number][]) {
-        m.position.copy(at(t, f)); m.quaternion.copy(q); m.scale.set(sx, sy, sz)
-      }
-      glutes.forEach((g, i) => { g.position.copy(at(0.04, -5.2)).addScaledVector(across, i ? 5 : -5); g.quaternion.copy(q); g.scale.set(6, 6.5, 4.5) })
-      j.arms.forEach((a, i) => {
-        const p = arms[i]
-        p.sh.position.copy(a.s); placeBetween(p.ua, a.s, a.e); placeBetween(p.fa, a.e, a.h); p.el.position.copy(a.e); p.hand.position.copy(a.h)
-        // back of the upper arm (triceps) slightly behind the biceps line
-        const back = new THREE.Vector3().copy(fwd).multiplyScalar(-1.6)
-        placeBetween(p.uaB, a.s.clone().add(back), a.e.clone().add(back))
-      })
-      j.legs.forEach((g, i) => {
-        const p = legs[i]
-        placeBetween(p.th, g.h, g.k); placeBetween(p.sh, g.k, g.a); placeBetween(p.ft, g.a, g.toe)
-        const back = new THREE.Vector3().copy(fwd).multiplyScalar(-2.2), inner = new THREE.Vector3().copy(across).multiplyScalar(i ? -2 : 2)
-        placeBetween(p.thB, g.h.clone().add(back), g.k.clone().add(back)); placeBetween(p.thIn, g.h.clone().add(inner), g.k.clone().add(inner))
-        p.kn.position.copy(g.k); p.an.position.copy(g.a)
-      })
+      if (body) rig.pose(j).forEach((m, i) => bones[i].matrixWorld.copy(m))
       const hands = j.arms.map(a => a.h)
-      if (bar) { const mid = new THREE.Vector3().addVectors(hands[0], hands[1]).multiplyScalar(0.5); bar.position.copy(mid); if (pt.view === 'front') bar.position.z += 4 }
+      if (bar) { const mid = new THREE.Vector3().addVectors(hands[0], hands[1]).multiplyScalar(0.5); bar.position.copy(mid); if (handle) bar.scale.y = (hands[0].distanceTo(hands[1]) + 16) / 46 }
       plates.forEach(pl => { pl.position.copy(bar!.position); pl.position.x += pl.userData.s * 62 })
       bells.forEach((b, i) => b.position.copy(hands[i]))
       kbs.forEach((k, i) => { k.position.copy(hands[i]); k.position.y -= 8 })
@@ -244,7 +242,12 @@ export default function Figure3D({ patternId, primary, secondary, label, onFallb
       })
       if (plat) { const a = j.legs[1].a; plat.position.set(0, a.y, a.z + 4); plat.lookAt(new THREE.Vector3(0, j.hip.y, j.hip.z)) }
     }
-    const paint = () => { for (const [m, r] of mats) m.material = r && state.current.muscles ? regionMat(r) : skin }
+    function paint() {
+      if (!colours || !regions) return
+      const cache = REGIONS.map(r => regionCol(r))
+      for (let i = 0; i < regions.length; i++) { const c = cache[regions[i]]; colours.setXYZ(i, c.r, c.g, c.b) }
+      colours.needsUpdate = true
+    }
     paint()
     let lastMuscles = state.current.muscles
 
@@ -255,6 +258,8 @@ export default function Figure3D({ patternId, primary, secondary, label, onFallb
       const dt = Math.min(100, now - last); last = now
       if (!visible) return
       if (state.current.playing) state.current.phase = (state.current.phase + (dt * state.current.speed) / (pt.ms ?? 2600)) % 1
+      const probe = (window as { __fig?: { phase: number } }).__fig // test hook: pin the phase for screenshots
+      if (probe) state.current.phase = probe.phase
       if (lastMuscles !== state.current.muscles) { lastMuscles = state.current.muscles; paint() }
       pose(state.current.phase)
       controls.update()
@@ -262,9 +267,10 @@ export default function Figure3D({ patternId, primary, secondary, label, onFallb
     }
     raf = requestAnimationFrame(loop)
     return () => {
+      disposed = true
       cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); controls.dispose()
       scene.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose?.() })
-      for (const m of [skin, prim, sec, propMat, metal, plate]) m.dispose()
+      for (const m of [skin, propMat, metal, plate]) m.dispose()
       renderer.dispose(); renderer.domElement.remove()
     }
     // rebuild only when the exercise changes; controls below talk to the running scene through `state`
