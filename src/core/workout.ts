@@ -1,5 +1,5 @@
 import { addDays, daysBetween, startOfWeek, type DateKey } from './dates'
-import type { Exercise, LoggedSet, Muscle, SessionExercise, TemplateSet, WorkoutSession } from './types'
+import type { Progression, Exercise, LoggedSet, Muscle, SessionExercise, TemplateSet, WorkoutSession } from './types'
 
 /** Sets that count for volume, PRs and progression (warm-ups excluded). */
 export const isWorkSet = (s: LoggedSet) => s.done && s.type !== 'warmup' && s.reps > 0
@@ -123,7 +123,9 @@ export interface Suggestion { kg: number; reps: number; action: 'increase-weight
  * the top of the range, add the smallest sensible increment and restart at the bottom.
  * Missing the bottom of the range repeatedly triggers a small deload. Low readiness holds.
  */
-export function suggestNext(exerciseId: string, plan: TemplateSet[], sessions: WorkoutSession[], rule: ProgressionRule, opts: { lowReadiness?: boolean; beforeTs?: number } = {}): Suggestion[] {
+export function suggestNext(exerciseId: string, plan: TemplateSet[], sessions: WorkoutSession[], rule: ProgressionRule, opts: { lowReadiness?: boolean; beforeTs?: number; scheme?: Progression } = {}): Suggestion[] {
+  const scheme = opts.scheme ?? 'double'
+  if (scheme === 'none') return []
   const work = plan.filter(p => p.type !== 'warmup')
   const last = lastPerformance(exerciseId, sessions, opts.beforeTs)
   if (!last) return plan.map(p => ({ kg: p.targetKg ?? 0, reps: p.repMin, action: 'new', reason: 'No history yet: choose a weight you could lift for a couple more reps.' }))
@@ -153,6 +155,23 @@ export function suggestNext(exerciseId: string, plan: TemplateSet[], sessions: W
   if (misses >= rule.stallSessions) {
     const kg = Math.max(0, Math.round((topKg * (1 - rule.deloadPct)) / Math.max(rule.incrementKg, 0.5)) * Math.max(rule.incrementKg, 0.5))
     return mk(kg, () => repMax - 2 > repMin ? repMax - 2 : repMin, 'deload', `Below ${repMin} reps for ${misses} sessions: drop ~${Math.round(rule.deloadPct * 100)}% and rebuild.`)
+  }
+  if (scheme === 'linear') {
+    const hitAll = atTop.every(s => s.reps >= repMin)
+    if (hitAll && rule.incrementKg > 0) return mk(topKg + rule.incrementKg, () => repMin, 'increase-weight', `Linear progression: all sets reached ${repMin} reps at ${topKg} kg last time, so add ${rule.incrementKg} kg.`)
+    return mk(topKg, () => repMin, 'repeat', `Linear progression: not every set reached ${repMin} reps last time, so repeat ${topKg} kg.`)
+  }
+  if (scheme === 'rir') {
+    const rirs = atTop.map(s => s.rir ?? (s.rpe != null ? 10 - s.rpe : undefined)).filter((x): x is number => x != null)
+    if (rirs.length) {
+      const avg = rirs.reduce((a, b) => a + b, 0) / rirs.length
+      const target = work[0]?.targetRir ?? (work[0]?.targetRpe != null ? 10 - work[0].targetRpe! : 2)
+      const steps = avg >= target + 3 ? 2 : avg >= target + 1 ? 1 : 0
+      const r = Math.round(avg * 10) / 10
+      if (steps && rule.incrementKg > 0) return mk(topKg + steps * rule.incrementKg, i => Math.max(repMin, Math.min(lastWork[i]?.reps ?? repMin, repMax)), 'increase-weight', `You left about ${r} reps in reserve last time against a target of ${target}: add ${steps * rule.incrementKg} kg.`)
+      if (avg < target - 0.5 && anyBelowMin) { const kg = Math.max(0, Math.round(topKg * 0.95 / Math.max(rule.incrementKg, 0.5)) * Math.max(rule.incrementKg, 0.5)); return mk(kg, () => repMin, 'deload', `Sets were harder than planned (about ${r} in reserve, target ${target}) and fell short of ${repMin} reps: ease off about 5%.`) }
+      return mk(topKg, i => Math.min((lastWork[i]?.reps ?? repMin) + (avg > target ? 1 : 0), repMax), avg > target ? 'increase-reps' : 'repeat', avg > target ? `About ${r} reps in reserve against a target of ${target}: same weight, one more rep.` : `Effort was on target (about ${r} in reserve): repeat and aim for clean reps.`)
+    }
   }
   if (allAtMax && rule.incrementKg > 0) return mk(topKg + rule.incrementKg, () => repMin, 'increase-weight', `Hit ${repMax} reps on every set: add ${rule.incrementKg} kg.`)
   if (allAtMax) return mk(topKg, () => repMax + 1, 'increase-reps', 'Top of range reached and no load increment: add a rep.')

@@ -82,5 +82,5 @@ export function applyWeekTarget(exs: TemplateExercise[], t: WeekTarget | undefin
 /** Warm-up ramp before the first working set: about 50/70/85% of the working load. */
 export function warmupRamp(n: number, workKg: number | undefined, repMin: number): TemplateSet[] {
   const pcts = [[0.5], [0.5, 0.75], [0.45, 0.65, 0.85], [0.4, 0.55, 0.7, 0.85]][Math.min(4, Math.max(1, n)) - 1]
-  return pcts.map((p, i) => ({ type: 'warmup', repMin: Math.max(1, Math.round(repMin * (1.2 - i * 0.25))), repMax: Math.max(1, Math.round(repMin * (1.2 - i * 0.25))), targetKg: workKg ? roundLoad(workKg * p) : undefined }))
+  return pcts.map((p, i) => ({ type: 'warmup', repMin: Math.max(1, Math.round(repMin * (1.2 - i * 0.25))), repMax: Math.max(1, Math.round(repMin * (1.2 - i * 0.25))), targetKg: workKg ? Math.round(workKg * p / 2.5) * 2.5 : undefined }))
 }

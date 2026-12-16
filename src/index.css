@@ -426,3 +426,8 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .rb-row { display: grid; grid-template-columns: 92px minmax(96px, 1.4fr) minmax(60px, 1fr) 54px 58px 36px; gap: 4px; align-items: center; }
 .settable.rb { overflow-x: auto; display: grid; gap: 4px; }
 .li.danger, .btn.sm.danger { color: var(--bad, #dc2626); }
+/* live workout */
+.actionbar { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; margin: 0 -14px; padding: 2px 14px; -webkit-overflow-scrolling: touch; }
+.actionbar::-webkit-scrollbar { display: none; }
+.actionbar .chip { scroll-snap-align: start; flex-shrink: 0; }
+.suggest { display: flex; gap: 8px; align-items: center; justify-content: space-between; background: var(--accent-soft); border-radius: 12px; padding: 8px 10px; flex-wrap: wrap; }

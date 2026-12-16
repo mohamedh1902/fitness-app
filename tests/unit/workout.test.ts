@@ -53,6 +53,24 @@ describe('strength maths', () => {
     expect(stalled[0]).toMatchObject({ kg: 72.5, action: 'deload' })
     expect(suggestNext('bench', plan, [], rule)[0].action).toBe('new')
   })
+  it('linear, RIR-based and off progression schemes', () => {
+    const plan = [{ type: 'working' as const, repMin: 5, repMax: 5, targetRir: 2 }, { type: 'working' as const, repMin: 5, repMax: 5, targetRir: 2 }]
+    const rule = { incrementKg: 2.5, deloadPct: 0.1, stallSessions: 3 }
+    expect(suggestNext('bench', plan, [sess('2026-01-01', [set(100, 5), set(100, 5)])], rule, { scheme: 'linear' })[0]).toMatchObject({ kg: 102.5, action: 'increase-weight' })
+    expect(suggestNext('bench', plan, [sess('2026-01-01', [set(100, 5), set(100, 4)])], rule, { scheme: 'linear' })[0]).toMatchObject({ kg: 100, action: 'repeat' })
+    const easy = suggestNext('bench', plan, [sess('2026-01-01', [{ ...set(100, 5), rir: 4 }, { ...set(100, 5), rir: 4 }])], rule, { scheme: 'rir' })
+    expect(easy[0]).toMatchObject({ kg: 102.5, action: 'increase-weight' })
+    expect(easy[0].reason).toMatch(/reps in reserve/)
+    const veryEasy = suggestNext('bench', plan, [sess('2026-01-01', [{ ...set(100, 5), rir: 5 }, { ...set(100, 5), rir: 5 }])], rule, { scheme: 'rir' })
+    expect(veryEasy[0].kg).toBe(105)
+    const onTarget = suggestNext('bench', plan, [sess('2026-01-01', [{ ...set(100, 5), rir: 2 }, { ...set(100, 5), rpe: 8 }])], rule, { scheme: 'rir' })
+    expect(onTarget[0]).toMatchObject({ kg: 100, action: 'repeat' })
+    const hard = suggestNext('bench', plan, [sess('2026-01-01', [{ ...set(100, 4), rir: 0 }, { ...set(100, 3), rir: 0 }])], rule, { scheme: 'rir' })
+    expect(hard[0]).toMatchObject({ kg: 95, action: 'deload' })
+    // no RIR logged: falls back to double progression
+    expect(suggestNext('bench', plan, [sess('2026-01-01', [set(100, 5), set(100, 5)])], rule, { scheme: 'rir' })[0].action).toBe('increase-weight')
+    expect(suggestNext('bench', plan, [sess('2026-01-01', [set(100, 5)])], rule, { scheme: 'none' })).toEqual([])
+  })
   it('counts sets per muscle', () => {
     const m = muscleSets([sess('2026-01-01', [set(80, 8), set(80, 8)])], lib, '2026-01-01', '2026-01-07')
     expect(m.get('chest')).toBe(2)

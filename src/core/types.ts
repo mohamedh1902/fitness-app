@@ -344,6 +344,8 @@ export interface WorkoutSession {
   updatedAt: number
   source?: 'strong' // imported sessions keep where they came from
   importId?: string
+  pausedAt?: number // set while the workout timer is paused
+  pausedMs?: number // total paused time, excluded from duration
 }
 
 export interface Supplement {
