@@ -1,8 +1,9 @@
 import { Fragment, lazy, useMemo, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 const Personalise = lazy(() => import('./Personalise'))
+const Imports = lazy(() => import('./Imports'))
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, Palette, Link as LinkIcon, Pill, Settings, Target, User, Check, Trash2, Plus } from 'lucide-react'
+import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, Palette, Link as LinkIcon, Pill, Settings, Target, User, Check, Trash2, Plus, Upload } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { csvOf, deleteEverything, diaryCsv, exportAll, importAll, intakeDays, saveProfile, saveSettings } from '../../db/repo'
@@ -30,6 +31,7 @@ export default function Profile() {
       <Route path="integrations" element={<Integrations />} />
       <Route path="ai" element={<AiSettings />} />
       <Route path="data" element={<DataPage />} />
+      <Route path="data/import/*" element={<Imports />} />
       <Route path="about" element={<About />} />
     </Routes>
   )
@@ -367,6 +369,7 @@ function AiSettings() {
 
 function DataPage() {
   const { toast } = useApp()
+  const nav = useNavigate()
   const [text, setText] = useState('')
   const [confirm, setConfirm] = useState(false)
   const [typed, setTyped] = useState('')
@@ -390,8 +393,9 @@ function DataPage() {
         </div>
         {text && <><textarea className="input" readOnly value={text.slice(0, 200000)} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12, minHeight: 140 }} aria-label="Exported data" /><button className="btn sm" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast('Copy not allowed here'))}>Copy</button></>}
       </div>
+      <button className="card li" style={{ padding: 16 }} onClick={() => nav('/profile/data/import')}><span className="icon-badge"><Upload size={18} /></span><span className="main"><span className="title">Import from Strong or MyFitnessPal</span><span className="meta">Workouts, food diary, weight and measurements. Preview first, undo any time.</span></span><ChevronRight size={18} className="faint" /></button>
       <div className="card">
-        <h3>Import</h3>
+        <h3>Restore a backup</h3>
         <p className="small muted">Restore a full JSON export from this app. Existing records with the same IDs are replaced.</p>
         <label className="btn">Choose file<input type="file" accept="application/json" hidden onChange={async e => { const f = e.target.files?.[0]; if (!f) return; try { await importAll(JSON.parse(await f.text())); toast('Import complete') } catch (err) { toast((err as Error).message) } }} /></label>
       </div>

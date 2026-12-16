@@ -11,7 +11,7 @@ import { Field, NumInput, Sheet } from '../../ui/kit'
 
 /** Default names; the user can rename meals in Personalise → Nutrition. */
 export const MEAL_LABEL: Record<MealSlot, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snacks: 'Snacks', drinks: 'Drinks', supplements: 'Supplements' }
-export const SOURCE_LABEL: Record<FoodItem['source'], string> = { off: 'Open Food Facts', custom: 'Your food', cofid: 'UK CoFID', recipe: 'Your recipe', ai: 'AI estimate', quick: 'Quick add' }
+export const SOURCE_LABEL: Record<FoodItem['source'], string> = { off: 'Open Food Facts', custom: 'Your food', cofid: 'UK CoFID', recipe: 'Your recipe', ai: 'AI estimate', quick: 'Quick add', mfp: 'MyFitnessPal import' }
 
 export function NutrientPanel({ n, energyUnit, compact }: { n: Nutrients; energyUnit: 'kcal' | 'kj'; compact?: boolean }) {
   const f = (v: number | undefined, dp = 1, u = 'g') => (v == null ? '—' : `${Math.round(v * 10 ** dp) / 10 ** dp} ${u}`)

@@ -101,7 +101,7 @@ function Diary() {
               <button key={e.id} className={`li${compact ? ' tight' : ''}`} onClick={() => setEditing(e)}>
                 <span className="main">
                   <span className="title">{e.name}</span>
-                  {!compact && <span className="meta">{[e.brand, e.source === 'quick' ? 'quick add' : `${+e.servingCount.toFixed(2)} × ${e.servingLabel}`].filter(Boolean).join(' · ')}{e.estimated ? ' · estimate' : ''}</span>}
+                  {!compact && <span className="meta">{[e.brand, e.source === 'quick' ? 'quick add' : e.grams === 0 && e.source === 'mfp' ? e.servingLabel : `${+e.servingCount.toFixed(2)} × ${e.servingLabel}`].filter(Boolean).join(' · ')}{e.estimated ? ' · estimate' : ''}</span>}
                 </span>
                 <span className="end small num"><b>{energyValue(e.nutrients.kcal, eu)}</b>{!compact && <><br /><span className="faint">{nutrientLine(e.nutrients, np.prominent.filter(k => k !== 'kcal').slice(0, 2), eu)}</span></>}{compact && e.estimated && <span className="faint"> ~</span>}</span>
               </button>

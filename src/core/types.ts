@@ -68,7 +68,7 @@ export interface Serving {
   grams: number // grams (or ml for liquids) in one serving
 }
 
-export type FoodSource = 'off' | 'custom' | 'cofid' | 'recipe' | 'ai' | 'quick'
+export type FoodSource = 'off' | 'custom' | 'cofid' | 'recipe' | 'ai' | 'quick' | 'mfp'
 
 export interface FoodItem {
   id: string
@@ -108,6 +108,7 @@ export interface FoodEntry {
   estimated: boolean // AI or quick-add estimates
   source: FoodSource
   loggedAt: number
+  importId?: string
   updatedAt: number
 }
 
@@ -160,6 +161,7 @@ export interface WeightEntry {
   at: number
   kg: number
   note?: string
+  importId?: string
 }
 
 export interface Measurement {
@@ -184,7 +186,7 @@ export interface ActivityDay {
   steps?: number
   distanceKm?: number
   activeKcal?: number
-  source: 'manual' | 'apple-health' | 'health-connect'
+  source: 'manual' | 'apple-health' | 'health-connect' | 'mfp' | 'strong'
   updatedAt: number
 }
 
@@ -196,7 +198,7 @@ export interface CardioSession {
   distanceKm?: number
   kcal?: number // as reported by device, or user
   avgHr?: number
-  source: 'manual' | 'apple-health' | 'health-connect'
+  source: 'manual' | 'apple-health' | 'health-connect' | 'mfp' | 'strong'
   externalId?: string // for de-duplication of imports
   notes?: string
   createdAt: number
@@ -311,6 +313,8 @@ export interface WorkoutSession {
   notes?: string
   bodyweightKg?: number
   updatedAt: number
+  source?: 'strong' // imported sessions keep where they came from
+  importId?: string
 }
 
 export interface Supplement {
