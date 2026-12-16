@@ -2,6 +2,9 @@ import { dueReminders, firedToday, gatherReminderData, markFired, notify } from 
 import { useCallback, useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { MenuButton, SideMenu, useEdgeSwipe } from './app/SideMenu'
+import { AuthScreen, DeviceConflict, useAuth } from './features/auth/AuthScreen'
+import { signOut } from './services/auth'
+import { adoptDevice, deviceStatusFor, startSync, syncNow, wipeDeviceFor } from './services/sync'
 import { Dumbbell, Home as HomeIcon, LineChart, Plus, Sparkles, User, Utensils, Timer, Pause, Play, X } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AppProvider, useApp } from './app/ctx'
@@ -240,10 +243,41 @@ export default function App() {
   if (!ready) return <Loading label="Opening" />
   return (
     <HashRouter>
-      <AppProvider>
-        <Appearance />
-        <Shell />
-      </AppProvider>
+      <AuthGate>
+        <AppProvider>
+          <Appearance />
+          <Shell />
+        </AppProvider>
+      </AuthGate>
     </HashRouter>
   )
+}
+
+/** With accounts switched on, the app needs a signed-in user; local-only mode (no server) skips this. */
+function AuthGate({ children }: { children: ReactNode }) {
+  const { session, configured } = useAuth()
+  const uid = session?.user.id
+  const [device, setDevice] = useState<'checking' | 'ready' | 'conflict'>('checking')
+  useEffect(() => { if (configured) startSync() }, [configured])
+  useEffect(() => {
+    if (!configured || !uid) { setDevice('checking'); return }
+    const st = deviceStatusFor(uid)
+    if (st === 'other') { setDevice('conflict'); return }
+    if (st === 'adopt') {
+      // a device that has been set up uploads what it has; a fresh one just downloads the account
+      void db.profile.get('me').then(async p => {
+        if (p?.onboarded) await adoptDevice(uid)
+        else { localStorage.setItem('data-owner', uid); await syncNow() }
+        await ensureSeeded()
+        setDevice('ready')
+      })
+      return
+    }
+    setDevice('ready'); void syncNow().then(() => ensureSeeded())
+  }, [configured, uid])
+  if (!configured) return <>{children}</>
+  if (!session) return <AuthScreen />
+  if (device === 'conflict') return <DeviceConflict email={session.user.email} onSignOut={() => void signOut()} onReplace={async () => { await wipeDeviceFor(session.user.id); await ensureSeeded(); setDevice('ready') }} />
+  if (device === 'checking') return <Loading label="Loading your account" />
+  return <>{children}</>
 }

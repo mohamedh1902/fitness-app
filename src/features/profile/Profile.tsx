@@ -4,7 +4,7 @@ const Personalise = lazy(() => import('./Personalise'))
 const Imports = lazy(() => import('./Imports'))
 import { HealthConnectCard } from './HealthConnect'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, Palette, Link as LinkIcon, Pill, Settings, Target, User, Check, Trash2, Plus, Upload } from 'lucide-react'
+import { Bell, Brain, ChevronLeft, ChevronRight, Database, Flame, Info, Palette, Link as LinkIcon, Pill, Settings, Target, User, Check, Trash2, Plus, Upload, UserRound } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { csvOf, deleteEverything, diaryCsv, exportAll, importAll, intakeDays, saveProfile, saveSettings } from '../../db/repo'
@@ -17,6 +17,8 @@ import { fmtWeight } from '../../core/units'
 import { Field, NumInput, Seg, Sheet, Chips } from '../../ui/kit'
 import { HeightInput, WeightInput } from '../../ui/inputs'
 import { DEFAULT_MODEL } from '../../services/ai'
+
+const Account = lazy(() => import('../auth/Account'))
 
 export default function Profile() {
   return (
@@ -34,6 +36,7 @@ export default function Profile() {
       <Route path="data" element={<DataPage />} />
       <Route path="data/import/*" element={<Imports />} />
       <Route path="about" element={<About />} />
+      <Route path="account" element={<Account />} />
     </Routes>
   )
 }
@@ -47,6 +50,7 @@ function Menu() {
   const nav = useNavigate()
   const { profile, targets } = useApp()
   const items = [
+    { to: 'account', icon: <UserRound size={18} />, title: 'Account', meta: 'Sign-in, sync across devices' },
     { to: 'targets', icon: <Target size={18} />, title: 'Targets and coaching', meta: `${targets.calories.toLocaleString('en-GB')} kcal · ${targets.macros.protein} g protein` },
     { to: 'goals', icon: <Flame size={18} />, title: 'Goals and habits', meta: 'Streaks and weekly targets' },
     { to: 'supplements', icon: <Pill size={18} />, title: 'Supplements', meta: 'Doses, reminders, history' },

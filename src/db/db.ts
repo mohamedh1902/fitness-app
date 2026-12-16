@@ -1,4 +1,4 @@
-import Dexie, { type Table } from 'dexie'
+import Dexie, { type DBCore, type Middleware, type Table } from 'dexie'
 import type {
   ActivityDay, AppSettings, CardioSession, CoachingCheckin, Exercise, FoodEntry, FoodItem, Habit, MealPlanItem, MealTemplate,
   Measurement, Profile, Programme, ProgressPhoto, Recipe, ShoppingItem, Supplement, SupplementLog, WaterLog, WeightEntry,
@@ -23,6 +23,44 @@ export interface ExerciseMedia {
 /** One completed import (Strong, MyFitnessPal...): lets the user see and undo exactly what it added. */
 export interface ImportBatch { id: string; source: 'strong' | 'mfp' | 'apple-health'; at: number; fileName: string; counts: Record<string, number>; ids: Record<string, string[]> }
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; text: string; at: number; tools?: string[]; actions?: import('../services/coachActions').ProposedAction[] }
+
+/** Tables that sync to the account. Photos and media stay on the device (large files, and private). */
+export const SYNC_TABLES = ['profile', 'settings', 'foods', 'entries', 'recipes', 'meals', 'weights', 'measurements', 'water', 'activity', 'cardio', 'wellness', 'exercises', 'templates', 'programmes', 'sessions', 'supplements', 'supplementLogs', 'mealPlan', 'shopping', 'checkins', 'habits', 'dayStatus', 'imports'] as const
+const SYNCED = new Set<string>(SYNC_TABLES)
+let tracking = true
+/** Run writes without queuing them for upload (used when applying changes that came from the server). */
+export async function withoutTracking<T>(fn: () => Promise<T>): Promise<T> { tracking = false; try { return await fn() } finally { tracking = true } }
+let onDirty: ((t: string, keys: string[]) => void) | null = null
+export function setDirtyListener(f: typeof onDirty) { onDirty = f }
+
+// Records the primary keys of every write to a synced table. What gets uploaded is always the row as it
+// is now (or a deletion if it's gone), so recording a key twice, or for a write that later failed, is harmless.
+const changeTracker: Middleware<DBCore> = {
+  stack: 'dbcore', name: 'sync-tracker',
+  create: down => ({
+    ...down,
+    table: name => {
+      const t = down.table(name)
+      if (!SYNCED.has(name)) return t
+      return {
+        ...t,
+        mutate: async req => {
+          let keys: unknown[] = []
+          if (tracking && req.type === 'deleteRange') {
+            keys = (await t.query({ trans: req.trans, values: false, query: { index: t.schema.primaryKey, range: req.range } })).result
+          }
+          const res = await t.mutate(req)
+          if (!tracking || !onDirty) return res
+          if (req.type === 'delete') keys = req.keys
+          else if (req.type === 'add' || req.type === 'put') keys = req.keys ?? res.results ?? req.values.map(v => t.schema.primaryKey.extractKey?.(v))
+          const ks = keys.filter(k => k != null).map(k => String(k))
+          if (ks.length) onDirty(name, ks)
+          return res
+        },
+      }
+    },
+  }),
+}
 
 export class FitDB extends Dexie {
   profile!: Table<Profile, string>
@@ -53,6 +91,7 @@ export class FitDB extends Dexie {
   chat!: Table<ChatMessage, string>
   media!: Table<ExerciseMedia, string>
   imports!: Table<ImportBatch, string>
+  syncq!: Table<{ t: string; k: string; at: number }, [string, string]>
 
   constructor(name = 'fitness-app') {
     super(name)
@@ -89,6 +128,9 @@ export class FitDB extends Dexie {
       media: 'id, exerciseId, addedAt',
       imports: 'id, source, at',
     })
+    // v3 (phase 3): additive only. Queue of changed rows waiting to upload to the user's account.
+    this.version(3).stores({ syncq: '[t+k], at' })
+    this.use(changeTracker)
   }
 }
 
