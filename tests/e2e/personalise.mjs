@@ -53,8 +53,8 @@ await step('dashboard grid + half width + shortcuts', async () => {
 })
 await step('edit mode on Today: hide a widget', async () => {
   await page.getByRole('button', { name: 'Edit dashboard' }).click()
-  await page.getByRole('checkbox', { name: 'Show Recovery' }).click()
-  await page.waitForFunction(() => !document.querySelector('input[aria-label="Show Recovery"]').checked)
+  await page.getByRole('button', { name: 'Hide Recovery' }).click()
+  await page.getByRole('region', { name: 'Hidden widgets' }).getByRole('button', { name: 'Show Recovery' }).waitFor()
   await page.getByRole('button', { name: 'Done' }).click()
   if (await page.getByText('Recovery', { exact: true }).count()) throw new Error('Recovery still visible')
 })
