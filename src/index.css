@@ -511,3 +511,6 @@ button:disabled > .hapsw { pointer-events: none; }
 /* Status-bar shield: content scrolling up never shows behind the clock or the Dynamic Island. */
 .app::before { content: ''; position: fixed; z-index: 34; top: 0; left: 0; right: 0; height: var(--st); background: var(--bg); pointer-events: none; }
 .scroll-locked, .scroll-locked body { overflow: hidden; }
+.scrim.swap { animation: none; }
+.scrim.swap > .sheet { animation: swapin calc(.22s * var(--t)) ease-out; }
+@keyframes swapin { from { opacity: .5; transform: translateY(10px); } }

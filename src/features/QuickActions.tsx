@@ -5,7 +5,7 @@ import { Barcode, Bike, Droplet, Dumbbell, Footprints, HeartPulse, ListPlus, Sca
 import { useApp } from '../app/ctx'
 import { db } from '../db/db'
 import type { QuickActionId } from '../core/prefs'
-import { Sheet, haptic } from '../ui/kit'
+import { Sheet, haptic, sheetSwap } from '../ui/kit'
 import { AddFoodSheet } from './food/AddFood'
 import { guessMeal } from './food/FoodDetail'
 import { CardioSheet, CheckinSheet, StepsSheet, WeightSheet, useWater } from './sheets'
@@ -74,6 +74,7 @@ export default function QuickActions({ onClose }: { onClose: () => void }) {
             <button key={id} className={`qa${i < ids.length ? ' pinned' : ''}`} onClick={() => {
               haptic('light')
               if (instant(id)) { onClose(); return }
+              sheetSwap()
               setOpen(id as Exclude<Open, null>)
             }}>
               <span className="icon-badge">{a.icon}</span>

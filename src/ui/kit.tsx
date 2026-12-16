@@ -15,9 +15,15 @@ export function resetScrollLock() {
   if (!document.querySelector('[role=dialog]')) { locks = 0; document.documentElement.classList.remove('scroll-locked') }
 }
 
+// One sheet replacing another (quick add -> log weight): no slide-down/slide-up, the new one takes its place.
+let swapAt = 0
+export function sheetSwap() { swapAt = performance.now() }
+const swapping = () => performance.now() - swapAt < 250
+
 export function Sheet({ title, onClose, children, full, footer, actions }: { title: ReactNode; onClose: () => void; children: ReactNode; full?: boolean; footer?: ReactNode; actions?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
+  const [swapIn] = useState(swapping)
   // Keep the latest onClose without re-running the mount effect: callers pass inline arrows, and
   // re-running it on every render would steal focus back to the first field while typing.
   const close = useRef(onClose)
@@ -42,7 +48,7 @@ export function Sheet({ title, onClose, children, full, footer, actions }: { tit
       document.removeEventListener('keydown', onKey); clearTimeout(t)
       // Exit animation: React has already removed the sheet, so animate a lifeless copy out.
       const scrim = node?.parentElement
-      if (scrim && document.documentElement.dataset.motion !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (scrim && !swapping() && document.documentElement.dataset.motion !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const ghost = scrim.cloneNode(true) as HTMLElement
         ghost.classList.add('closing'); ghost.setAttribute('aria-hidden', 'true'); ghost.querySelector('[role=dialog]')?.removeAttribute('role')
         ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'))
@@ -80,7 +86,7 @@ export function Sheet({ title, onClose, children, full, footer, actions }: { tit
     onPointerCancel: () => { start.current = null; if (ref.current) { ref.current.classList.remove('dragging'); ref.current.style.transform = '' } },
   }
   return (
-    <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className={`scrim${swapIn ? ' swap' : ''}`} onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className={`sheet${full ? ' full' : ''}`} role="dialog" aria-modal="true" aria-labelledby={id} ref={ref}>
         <div className="grabber" aria-hidden {...drag}><i style={{ width: 36, height: 5, borderRadius: 3, background: 'var(--line2)', display: 'block' }} /></div>
         <div className="sheethead" {...drag}>

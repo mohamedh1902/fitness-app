@@ -13,6 +13,7 @@ import type { Exercise, LoggedSet, Progression, SessionExercise, SetType, Workou
 import { EQUIPMENT_LABEL } from '../../data/exercises'
 import { fmtLoad, loadUnitLabel, toKgFromLoad } from '../../core/units'
 import { Confirm, Empty, Field, NumInput, Sheet, haptic } from '../../ui/kit'
+import { PageSkeleton } from '../../ui/kit'
 import { ExerciseThumb, ExercisePicker } from './ExercisePicker'
 import { warmupRamp } from '../../core/periodisation'
 import { breathingCue, patternFor } from '../../ui/figure/patterns'
@@ -39,8 +40,8 @@ export default function LiveWorkout() {
   const [locked, setLocked] = useState<string | undefined>(id)
   const row = useLiveQuery(async () => (locked ? await db.sessions.get(locked) : await db.sessions.where('status').equals('active').first()) ?? null, [locked])
   useEffect(() => { if (row && !locked) setLocked(row.id) }, [row, locked])
-  if (row === undefined) return null
-  if (!row) return <div className="page"><Empty title="No workout in progress" body="Start one from the Train tab." action={<button className="btn primary" onClick={() => nav('/workout')}>Go to Train</button>} /></div>
+  if (row === undefined) return <PageSkeleton />
+  if (!row) return <div className="page"><Empty title="No workout in progress" body="Start one from Workouts." action={<button className="btn primary" onClick={() => nav('/workout')}>Go to Workouts</button>} /></div>
   return <Session key={row.id} initial={row} />
 }
 
