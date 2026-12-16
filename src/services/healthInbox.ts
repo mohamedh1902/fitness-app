@@ -3,7 +3,7 @@
 // applied here with the usual rules (your own entries win; older data never replaces newer) and cleared.
 import { parseShortcutText } from '../core/importers/shortcutHealth'
 import { writeActivity, writeWeights, writeWellness } from './healthSync'
-import { authFetch, backendConfig } from './auth'
+import { authFetch, backendConfig, currentSession } from './auth'
 
 export const INBOX_TABLE = 'healthInbox'
 const LAST = 'health-auto:last'
@@ -39,7 +39,10 @@ export async function createSyncKey(): Promise<string> {
   return (await res.json()) as string
 }
 export async function revokeSyncKey() {
-  const res = await authFetch('/rest/v1/ingest_keys', { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+  // Supabase refuses a DELETE without a filter (safeupdate), so name this account's row
+  const me = currentSession()?.user.id
+  if (!me) throw new Error('Sign in first')
+  const res = await authFetch(`/rest/v1/ingest_keys?user_id=eq.${encodeURIComponent(me)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
   if (!res.ok && res.status !== 404) throw new Error(`Couldn't turn it off (${res.status})`)
 }
 export async function syncKeyStatus(): Promise<{ on: boolean; lastUsed?: string; available: boolean }> {

@@ -65,7 +65,7 @@ export function AutoHealthCard({ shortcutName }: { shortcutName: string }) {
         </ol>
         <p className="tiny faint">Each run sends the last 14 days, so a run that iOS skips (for example while the phone is locked, when Apple Health data can't be read) is caught up by the next one. Your manual "Paste data" button keeps working too.</p>
       </details>}
-      {off && <Confirm title="Turn off automatic sync?" confirm="Turn off" body="The key stops working at once. Data already added stays." onConfirm={async () => { await revokeSyncKey(); setKey(''); await refresh(); toast('Automatic sync turned off', { undo: false }) }} onClose={() => setOff(false)} />}
+      {off && <Confirm title="Turn off automatic sync?" confirm="Turn off" body="The key stops working at once. Data already added stays." onConfirm={async () => { try { await revokeSyncKey(); setKey(''); await refresh(); toast('Automatic sync turned off', { undo: false }) } catch (e) { toast((e as Error).message, { undo: false }) } }} onClose={() => setOff(false)} />}
     </div>
   )
 }

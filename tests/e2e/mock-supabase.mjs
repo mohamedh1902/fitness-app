@@ -74,6 +74,8 @@ export function mockSupabase(page, { confirmEmail = true, accessTtl = 3600, stat
       st.keys.set(me.id, { hash: createHash('sha256').update(k).digest('hex'), created_at: new Date().toISOString(), last_used_at: null })
       return json(route, 200, k)
     }
+    // like Supabase (pg safeupdate): a DELETE with no filter is refused
+    if (req.method() === 'DELETE' && path.startsWith('/rest/v1/') && ![...u.searchParams.keys()].length) return json(route, 400, { code: '21000', message: 'DELETE requires a WHERE clause' })
     if (path === '/rest/v1/ingest_keys') {
       if (!me) return json(route, 401, {})
       st.keys ??= new Map()
