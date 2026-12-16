@@ -4,7 +4,7 @@ import { chromium } from '@playwright/test'
 import { URL, onboard } from './lib.mjs'
 const file = process.argv[2]
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${file}`] })
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'Europe/London', permissions: ['camera'] })
+const ctx = await browser.newContext({ viewport: process.env.LANDSCAPE ? { width: 844, height: 390 } : { width: 390, height: 844 }, locale: 'en-GB', timezoneId: 'Europe/London', permissions: ['camera'] })
 const page = await ctx.newPage()
 await onboard(page)
 await page.locator('.plusbtn').click()

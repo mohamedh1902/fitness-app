@@ -38,6 +38,7 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
   const [zoom, setZoom] = useState(1)
   const [zoomRange, setZoomRange] = useState<null | { min: number; max: number }>(null)
   const handled = useRef(false)
+  const frame = useRef<HTMLDivElement>(null)
   const track = useRef<MediaStreamTrack | null>(null)
   const torchReported = useRef(false)
 
@@ -119,13 +120,35 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
           detect = async () => {
             const W = v.videoWidth, H = v.videoHeight
             if (!W || !H) return null
-            // Decode only the middle of the picture (where the frame is) at full resolution: far less work per
-            // attempt, so many more attempts per second. Alternate a fast wide pass and a thorough tight pass.
-            const tight = n++ % 2 === 1
-            const cw = Math.round(W * (tight ? 0.6 : 0.9)), ch = Math.round(H * (tight ? 0.25 : 0.5))
-            if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
-            ctx.drawImage(v, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, cw, ch)
-            try { return (tight ? thorough : fast).decodeFromCanvas(canvas).getText() } catch { return null }
+            // Decode only what's inside the on-screen frame, mapped from the screen to the camera picture
+            // (the preview is cropped to fill its box, and in portrait the camera picture is tall), at full
+            // resolution: far less work per attempt, so many more attempts per second.
+            const vr = v.getBoundingClientRect(), fr = frame.current?.getBoundingClientRect()
+            const k = Math.max(vr.width / W, vr.height / H) // object-fit: cover
+            const ox = (vr.width - W * k) / 2, oy = (vr.height - H * k) / 2
+            const toVid = (x: number, y: number) => [(x - vr.left - ox) / k, (y - vr.top - oy) / k]
+            let [fx0, fy0] = fr && fr.width ? toVid(fr.left, fr.top) : [W * 0.1, H * 0.25]
+            let [fx1, fy1] = fr && fr.width ? toVid(fr.right, fr.bottom) : [W * 0.9, H * 0.75]
+            fx0 = Math.max(0, fx0); fy0 = Math.max(0, fy0); fx1 = Math.min(W, fx1); fy1 = Math.min(H, fy1)
+            const fw = fx1 - fx0, fh = fy1 - fy0
+            // three passes in turn: the frame plus a margin (fast), the frame itself (thorough), and a square
+            // around the centre turned 90° for a barcode held sideways
+            const pass = n++ % 3
+            if (pass === 2) {
+              const side = Math.min(W, H) * 0.8
+              const sx = (W - side) / 2, sy = (H - side) / 2
+              const sz = Math.round(side)
+              if (canvas.width !== sz || canvas.height !== sz) { canvas.width = sz; canvas.height = sz }
+              ctx.save(); ctx.translate(sz / 2, sz / 2); ctx.rotate(Math.PI / 2); ctx.drawImage(v, sx, sy, side, side, -sz / 2, -sz / 2, sz, sz); ctx.restore()
+            } else {
+              const m = pass === 0 ? 0.18 : 0
+              const x0 = Math.max(0, fx0 - fw * m), y0 = Math.max(0, fy0 - fh * m)
+              const cw = Math.round(Math.min(W - x0, fw * (1 + 2 * m))), ch = Math.round(Math.min(H - y0, fh * (1 + 2 * m)))
+              if (cw < 16 || ch < 16) return null
+              if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+              ctx.drawImage(v, x0, y0, cw, ch, 0, 0, cw, ch)
+            }
+            try { return (pass === 1 ? thorough : fast).decodeFromCanvas(canvas).getText() } catch { return null }
           }
         }
         let busy = false
@@ -156,6 +179,21 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt])
+
+  // iPhone pauses the camera when the app goes to the background and can freeze the preview after the
+  // phone is turned: carry on (or restart the camera if its track ended) instead of needing a reload.
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState !== 'visible' || handled.current) return
+      const tr = track.current
+      if (tr && tr.readyState === 'ended') { setStatus('starting'); setAttempt(a => a + 1); return }
+      void video.current?.play().catch(() => {})
+    }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('orientationchange', resume)
+    screen.orientation?.addEventListener?.('change', resume)
+    return () => { document.removeEventListener('visibilitychange', resume); window.removeEventListener('orientationchange', resume); screen.orientation?.removeEventListener?.('change', resume) }
+  }, [])
 
   // Some browsers (Safari) don't report torch support but may still accept it, so always offer the button
   // and explain if the browser refuses.
@@ -200,7 +238,7 @@ export function ScanSheet({ onClose, onFound, onMissing }: { onClose: () => void
     <Sheet title="Scan barcode" onClose={onClose}>
       <div className={`scanwrap${status === 'found' ? ' found' : ''}`} style={{ display: live ? 'block' : 'none' }}>
         <video ref={video} className="scan" muted playsInline autoPlay aria-label="Camera preview" />
-        <div className="scanframe" aria-hidden><i /></div>
+        <div className="scanframe" ref={frame} aria-hidden><i /></div>
         {status === 'scanning' && (zoomRange || torch !== null) && <div className="scanzoom" role="group" aria-label="Camera controls">
           {torch !== null && <button aria-label={torch ? 'Turn flashlight off' : 'Turn flashlight on'} aria-pressed={torch} onClick={toggleTorch}>{torch ? <FlashlightOff size={16} /> : <Flashlight size={16} />}</button>}
           {zoomRange && [1, 2, 3].filter(z => z >= zoomRange.min && z <= zoomRange.max).map(z => <button key={z} aria-label={`Zoom ${z}×`} aria-pressed={Math.abs(zoom - z) < 0.05} onClick={() => applyZoom(z)}>{z}×</button>)}

@@ -288,6 +288,8 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .qa:not(.pinned) { opacity: .85; }
 .scanwrap { position: relative; border-radius: 16px; overflow: hidden; background: #000; }
 .scanwrap video.scan { display: block; border-radius: 0; }
+/* phone on its side: keep the preview within the screen, the frame stays wide */
+@media (orientation: landscape) and (max-height: 600px) { .scanwrap video.scan { aspect-ratio: auto; height: min(56dvh, 320px); } .scanframe { inset: 16% 14%; } }
 .scanframe { position: absolute; inset: 22% 10%; border: 2px solid rgba(255,255,255,.85); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); transition: border-color .15s; }
 .scanframe i { position: absolute; left: 6%; right: 6%; height: 2px; top: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); animation: scanline 1.8s ease-in-out infinite alternate; }
 @keyframes scanline { from { top: 12%; } to { top: 88%; } }
