@@ -144,8 +144,9 @@ export const PATTERNS: Record<string, Pattern> = {
     frames: [{ hip: [66, 128], torso: 25, ankle: [130, 128], toe: [134, 116], hand: [138, 96] }, { hip: [66, 128], torso: -8, ankle: [130, 128], toe: [134, 116], hand: [94, 98] }],
   },
   'row-chest': {
-    view: 'side', bends: { arm: 'up', leg: 'fwd' }, props: [{ t: 'bench', x: 92, y: 108, w: 58, angle: 50, legs: true }, { t: 'dumbbell' }],
-    frames: [{ hip: [84, 100], torso: 50, ankle: [100, 146], hand: [128, 120] }, { hip: [84, 100], torso: 50, ankle: [100, 146], hand: [110, 98] }],
+    // chest on the incline pad, feet planted behind it (the legs stay clear of the pad and its frame)
+    view: 'side', bends: { arm: 'up', leg: 'fwd' }, props: [{ t: 'bench', x: 88, y: 100, w: 58, angle: 50, legs: true }, { t: 'dumbbell' }],
+    frames: [{ hip: [80, 92], torso: 50, ankle: [62, 146], hand: [124, 112] }, { hip: [80, 92], torso: 50, ankle: [62, 146], hand: [106, 90] }],
   },
   'band-pull-apart': {
     view: 'front', bends: { arm: 'down' }, props: [{ t: 'handlebar' }],

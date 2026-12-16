@@ -72,7 +72,20 @@ function buildProps(pt: Pattern, mat: THREE.Material, metal: THREE.Material) {
   for (const p of pt.props ?? []) {
     if (p.t === 'bench' && side) {
       const len = p.w, a = ((p.angle ?? 0) * Math.PI) / 180
-      const start = lift('side', [p.x, p.y]); const end = lift('side', [p.x + len * Math.sin(a), p.y - len * Math.cos(a)])
+      let s2: Pt = [p.x, p.y], e2: Pt = [p.x + len * Math.sin(a), p.y - len * Math.cos(a)]
+      // In 2D the body is a line lying on the pad line; in 3D the torso has depth, so a pad the body rests
+      // on (back, seat or chest pad) moves out by the torso's half-depth to sit under its surface instead
+      // of running through it.
+      const sk0 = poseAt(pt, 0)
+      const dist = (q: Pt) => { const dx = e2[0] - s2[0], dy = e2[1] - s2[1], L2 = dx * dx + dy * dy; const t = Math.max(0, Math.min(1, ((q[0] - s2[0]) * dx + (q[1] - s2[1]) * dy) / L2)); return { d: Math.hypot(q[0] - s2[0] - t * dx, q[1] - s2[1] - t * dy), t } }
+      const touching = [sk0.hip, sk0.shoulder].map(dist).some(r => r.d < 14 && r.t > 0 && r.t < 1)
+      if (touching) {
+        const nx = -Math.cos(a), ny = -Math.sin(a) // unit normal to the pad
+        const side = (sk0.hip[0] - s2[0]) * nx + (sk0.hip[1] - s2[1]) * ny
+        const k = side > 0 ? -1 : 1, off = 7
+        s2 = [s2[0] + nx * off * k, s2[1] + ny * off * k]; e2 = [e2[0] + nx * off * k, e2[1] + ny * off * k]
+      }
+      const start = lift('side', s2); const end = lift('side', e2)
       const pad = new THREE.Mesh(new THREE.BoxGeometry(28, 1, 6), mat); placeBetween(pad, start, end)
       pad.scale.set(1, start.distanceTo(end), 1); g.add(pad)
       if (p.legs) for (const q of [start, end]) { if (q.y < 4) continue; const leg = new THREE.Mesh(new THREE.BoxGeometry(4, 1, 4), metal); placeBetween(leg, new THREE.Vector3(0, 0, q.z), new THREE.Vector3(0, q.y, q.z)); g.add(leg) }
