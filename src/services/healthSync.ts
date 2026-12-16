@@ -54,12 +54,7 @@ export async function syncHealth(timeZone: string, days = 14): Promise<SyncResul
   for (const s of dist) if (s.value > 0) put(s.startDate, r => { r.distanceKm = Math.round((s.unit === 'meter' ? s.value / 1000 : s.value) * 100) / 100 })
   for (const s of kcal) if (s.value > 0) put(s.startDate, r => { r.activeKcal = Math.round(s.value) })
   const now = Date.now()
-  let changedDays = 0
-  for (const [date, v] of act) {
-    const cur = await db.activity.get(date)
-    if (cur && cur.source !== 'apple-health') continue // something you entered yourself wins
-    await db.activity.put({ date, ...v, source: 'apple-health', updatedAt: now, importId: cur?.importId ?? SYNC_ID }); changedDays++
-  }
+  const changedDays = await writeActivity(act)
 
   // ---- sleep (asleep time, credited to the morning you wake), resting HR, HRV
   const well = new Map<string, Partial<WellnessCheckin>>()
@@ -75,14 +70,7 @@ export async function syncHealth(timeZone: string, days = 14): Promise<SyncResul
   const hrvBy = new Map<string, number[]>()
   for (const s of hrv) hrvBy.set(day(s.startDate), [...(hrvBy.get(day(s.startDate)) ?? []), s.value])
   for (const [d, xs] of hrvBy) well.set(d, { ...well.get(d), hrvMs: Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) })
-  for (const [date, v] of well) {
-    const cur = await db.wellness.get(date)
-    if (!cur) { await db.wellness.put({ date, ...v, updatedAt: now, importId: SYNC_ID }); continue }
-    // fill gaps only; values you typed yourself are kept
-    const patch: Partial<WellnessCheckin> = {}
-    for (const k of ['sleepHours', 'restingHr', 'hrvMs'] as const) if (v[k] != null && (cur[k] == null || cur.importId === SYNC_ID)) patch[k] = v[k]
-    if (Object.keys(patch).length) await db.wellness.update(date, { ...patch, updatedAt: now })
-  }
+  await writeWellness(well)
 
   // ---- weight: first reading of each day, only on days without a weigh-in
   const firstW = new Map<string, { kg: number; at: number }>()
@@ -90,11 +78,7 @@ export async function syncHealth(timeZone: string, days = 14): Promise<SyncResul
     const kg = w.unit === 'gram' ? w.value / 1000 : w.value, at = Date.parse(w.startDate), d = day(w.startDate)
     if (kg > 20 && kg < 400 && (!firstW.has(d) || at < firstW.get(d)!.at)) firstW.set(d, { kg: Math.round(kg * 100) / 100, at })
   }
-  let addedW = 0
-  for (const [date, w] of firstW) {
-    if (await db.weights.where('date').equals(date).count()) continue
-    await db.weights.add({ id: uid(), date, at: w.at, kg: w.kg, note: 'From Apple Health', importId: SYNC_ID }); addedW++
-  }
+  const addedW = await writeWeights(firstW)
 
   // ---- cardio workouts (strength sessions have no sets in Health, so they're left out)
   const existing = new Set((await db.cardio.toArray()).map(c => c.externalId?.replace(/^[^:]*:(?=ah:)/, '')))
@@ -111,6 +95,40 @@ export async function syncHealth(timeZone: string, days = 14): Promise<SyncResul
   const r = { days: changedDays, weights: addedW, workouts: addedC, sleepDays: sleepBy.size, at: now }
   localStorage.setItem('health-sync:last', JSON.stringify(r))
   return r
+}
+
+// ---- shared writers (also used by the Shortcuts sync). Rules: your own entries are never overwritten.
+
+export async function writeActivity(act: Map<string, { steps?: number; distanceKm?: number; activeKcal?: number }>) {
+  let n = 0; const now = Date.now()
+  for (const [date, v] of act) {
+    const cur = await db.activity.get(date)
+    if (cur && cur.source !== 'apple-health') continue // something you entered yourself wins
+    await db.activity.put({ ...(cur ?? {}), date, ...v, source: 'apple-health', updatedAt: now, importId: cur?.importId ?? SYNC_ID }); n++
+  }
+  return n
+}
+
+export async function writeWellness(well: Map<string, Partial<WellnessCheckin>>) {
+  let n = 0; const now = Date.now()
+  for (const [date, v] of well) {
+    const cur = await db.wellness.get(date)
+    if (!cur) { await db.wellness.put({ date, ...v, updatedAt: now, importId: SYNC_ID }); n++; continue }
+    // fill gaps only; values you typed yourself are kept
+    const patch: Partial<WellnessCheckin> = {}
+    for (const k of ['sleepHours', 'restingHr', 'hrvMs'] as const) if (v[k] != null && (cur[k] == null || cur.importId === SYNC_ID)) patch[k] = v[k]
+    if (Object.keys(patch).length) { await db.wellness.update(date, { ...patch, updatedAt: now }); n++ }
+  }
+  return n
+}
+
+export async function writeWeights(firstW: Map<string, { kg: number; at: number }>) {
+  let n = 0
+  for (const [date, w] of firstW) {
+    if (await db.weights.where('date').equals(date).count()) continue
+    await db.weights.add({ id: uid(), date, at: w.at, kg: w.kg, note: 'From Apple Health', importId: SYNC_ID }); n++
+  }
+  return n
 }
 
 export const lastSync = (): SyncResult | undefined => { try { return JSON.parse(localStorage.getItem('health-sync:last') ?? 'null') ?? undefined } catch { return undefined } }

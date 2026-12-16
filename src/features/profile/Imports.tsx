@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, ChevronRight, Dumbbell, FileUp, Heart, Undo2, Utensils } from 'lucide-react'
@@ -20,6 +20,7 @@ function Head({ title, to = '/profile/data' }: { title: string; to?: string }) {
 const fmtDate = (d: string) => formatDay(d, { day: 'numeric', month: 'short', year: 'numeric' })
 const range = (dates: string[]) => { if (!dates.length) return ''; const s = [...dates].sort(); return s[0] === s[s.length - 1] ? fmtDate(s[0]) : `${fmtDate(s[0])} to ${fmtDate(s[s.length - 1])}` }
 const pl = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const ShortcutSync = lazy(() => import('./ShortcutSync'))
 const SOURCE = { strong: 'Strong', mfp: 'MyFitnessPal', 'apple-health': 'Apple Health' } as const
 
 export default function Imports() {
@@ -29,6 +30,7 @@ export default function Imports() {
       <Route path="strong" element={<StrongImport />} />
       <Route path="mfp" element={<MfpImport />} />
       <Route path="apple-health" element={<HealthImport />} />
+      <Route path="shortcut" element={<ShortcutSync />} />
     </Routes>
   )
 }
@@ -42,6 +44,7 @@ function Hub() {
       <div className="list">
         <button className="li" onClick={() => nav('strong')}><span className="icon-badge"><Dumbbell size={18} /></span><span className="main"><span className="title">Strong</span><span className="meta">Workout history from Strong's CSV export</span></span><ChevronRight size={18} className="faint" /></button>
         <button className="li" onClick={() => nav('mfp')}><span className="icon-badge"><Utensils size={18} /></span><span className="main"><span className="title">MyFitnessPal</span><span className="meta">Food diary, weight, measurements and exercise</span></span><ChevronRight size={18} className="faint" /></button>
+        <button className="li" onClick={() => nav('shortcut')}><span className="icon-badge"><Heart size={18} /></span><span className="main"><span className="title">Apple Health sync (Shortcut)</span><span className="meta">Latest 14 days of steps, sleep, heart rate and weight, including Fitbit</span></span><ChevronRight size={18} className="faint" /></button>
         <button className="li" onClick={() => nav('apple-health')}><span className="icon-badge"><Heart size={18} /></span><span className="main"><span className="title">Apple Health (and Fitbit)</span><span className="meta">Steps, sleep, heart rate, weight and workouts from the Health app's export</span></span><ChevronRight size={18} className="faint" /></button>
       </div>
       <p className="tiny faint">Imports only add records. Nothing already in the app is changed, entries already here are skipped, and each import can be undone in full below.</p>
