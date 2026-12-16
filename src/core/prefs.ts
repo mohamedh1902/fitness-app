@@ -13,7 +13,11 @@ export type TabId = 'home' | 'food' | 'workout' | 'progress' | 'profile'
 export type QuickActionId = 'food' | 'scan' | 'weight' | 'workout' | 'exercise' | 'water' | 'activity' | 'quick-cal' | 'steps' | 'checkin' | 'ai-food' | 'coach' | 'search'
 export type RangeId = '1W' | '1M' | '3M' | '6M' | '1Y'
 
-export interface DashboardCard { id: string; visible: boolean; size?: 'full' | 'half'; format?: string }
+export interface DashboardCard {
+  id: string; visible: boolean; size?: 'full' | 'half'; format?: string
+  /** meal diary: meals that show a Log button (none = no buttons) */
+  logMeals?: string[]
+}
 
 export interface Prefs {
   appearance: {

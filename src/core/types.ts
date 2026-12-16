@@ -429,7 +429,7 @@ export interface NotificationPrefs {
 
 export interface AppSettings {
   id: 'settings'
-  dashboardCards: { id: string; visible: boolean; size?: 'full' | 'half'; format?: string }[]
+  dashboardCards: { id: string; visible: boolean; size?: 'full' | 'half'; format?: string; logMeals?: string[] }[]
   notifications: NotificationPrefs
   ai: { provider: 'anthropic'; apiKey?: string; model: string; allowDataAccess: boolean }
   integrations: { appleHealth: 'not-available' | 'connected' | 'off'; healthConnect: 'not-available' | 'connected' | 'off' }

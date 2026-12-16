@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MealLogButtonsSheet } from './widgets'
 import { LayoutTemplate, Plus, X } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { saveSettings } from '../../db/repo'
@@ -32,6 +33,7 @@ export function useDashboardLayout() {
 export function DashboardEditor() {
   const { cards, save } = useDashboardLayout()
   const [sheet, setSheet] = useState<'add' | 'layouts' | null>(null)
+  const [logSheet, setLogSheet] = useState<string | null>(null)
   const set = (id: string, patch: Partial<DashboardCard>) => void save(cards.map(c => (c.id === id ? { ...c, ...patch } : c)))
   return (
     <div className="stack fadeonly">
@@ -52,6 +54,7 @@ export function DashboardEditor() {
           {w.formats && <select className="input dselect" aria-label={`Display of ${w.label}`} value={c.format ?? w.formats[0].id} onChange={e => { haptic('selection'); set(c.id, { format: e.target.value }) }}>
             {w.formats.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
           </select>}
+          {c.id === 'mealdiary' && <button className="chip" style={{ minHeight: 30 }} aria-label="Log buttons on Meal diary" aria-pressed={!!c.logMeals?.length} onClick={() => setLogSheet(c.id)}>Log</button>}
           <button className="chip" style={{ minHeight: 30 }} aria-label={`Size of ${w.label}: ${c.size === 'half' ? 'half' : 'full'} width`} onClick={() => { haptic('selection'); set(c.id, { size: c.size === 'half' ? 'full' : 'half' }) }}>{c.size === 'half' ? 'Half' : 'Full'}</button>
           <button className="iconbtn" aria-label={`Remove ${w.label}`} onClick={() => { haptic('light'); void save(cards.filter(x => x.id !== c.id)) }}><X size={16} /></button>
           {handle}
@@ -59,6 +62,7 @@ export function DashboardEditor() {
       }} />
       {sheet === 'add' && <AddWidgetSheet cards={cards} onAdd={id => { const w = WIDGET.get(id)!; const ex = cards.find(c => c.id === id); haptic('success'); void save(ex ? cards.map(c => (c.id === id ? { ...c, visible: true } : c)) : [...cards, { id, visible: true, ...(w.size === 'half' ? { size: 'half' as const } : {}) }]) }} onClose={() => setSheet(null)} />}
       {sheet === 'layouts' && <LayoutsSheet onClose={() => setSheet(null)} />}
+      {logSheet && (() => { const c = cards.find(x => x.id === logSheet); return c ? <MealLogButtonsSheet card={c} onChange={logMeals => set(c.id, { logMeals })} onClose={() => setLogSheet(null)} /> : null })()}
     </div>
   )
 }

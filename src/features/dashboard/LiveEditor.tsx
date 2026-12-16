@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { MealLogButtonsSheet } from './widgets'
 import { Check, Eye, GripVertical, LayoutTemplate, List, Minus, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import type { DashboardCard } from '../../core/prefs'
@@ -16,6 +17,7 @@ export function LiveDashboardEditor({ renderCell, compact }: { renderCell: (c: D
   const { cards, save } = useDashboardLayout()
   const [order, setOrder] = useState(cards)
   const [sheet, setSheet] = useState<'add' | 'layouts' | null>(null)
+  const [logSheet, setLogSheet] = useState<string | null>(null)
   const [listView, setListView] = useState(false)
   const [drag, setDrag] = useState<{ id: string; px: number; py: number; offX: number; offY: number } | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -93,6 +95,7 @@ export function LiveDashboardEditor({ renderCell, compact }: { renderCell: (c: D
                 <button className="wbtn hide" aria-label={`Hide ${w.label}`} onClick={() => { haptic('light'); set(c.id, { visible: false }) }}><Minus size={16} /></button>
                 <span className="wgrip" role="button" aria-label={`Move ${w.label}`} tabIndex={-1} onPointerDown={onGripDown(c.id)}><GripVertical size={18} /><span>{w.label}</span></span>
                 <button className="wbtn size" aria-label={`Size of ${w.label}: ${c.size === 'half' ? 'half' : 'full'} width. Change`} onClick={() => { haptic('selection'); set(c.id, { size: c.size === 'half' ? 'full' : 'half' }) }}>{c.size === 'half' ? '½' : 'Full'}</button>
+                {c.id === 'mealdiary' && <button className="wbtn size" aria-label="Log buttons on Meal diary" aria-pressed={!!c.logMeals?.length} onClick={() => { haptic('light'); setLogSheet(c.id) }}>Log</button>}
                 {w.formats && <select className="wfmt" aria-label={`Display of ${w.label}`} value={c.format ?? w.formats[0].id} onChange={e => { haptic('selection'); set(c.id, { format: e.target.value }) }}>
                   {w.formats.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </select>}
@@ -102,6 +105,7 @@ export function LiveDashboardEditor({ renderCell, compact }: { renderCell: (c: D
         })}
         <button className="dcell add-tile" data-size="half" aria-label="Add another widget" onClick={() => setSheet('add')}><Plus size={22} /><span>Add</span></button>
       </div>
+      {logSheet && (() => { const c = order.find(x => x.id === logSheet); return c ? <MealLogButtonsSheet card={c} onChange={logMeals => set(c.id, { logMeals })} onClose={() => setLogSheet(null)} /> : null })()}
       {hidden.length > 0 && <section className="stack" style={{ gap: 6 }} aria-label="Hidden widgets">
         <h3 className="label small muted">Hidden</h3>
         <div className="list">{hidden.map(c => {

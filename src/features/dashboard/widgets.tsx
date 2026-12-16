@@ -9,10 +9,11 @@ import { addDays, dateRange, daysBetween, formatDay, startOfWeek, type DateKey }
 import { energyLabel, energyValue, fmtLength, fmtWeight } from '../../core/units'
 import { trendSeries } from '../../core/trend'
 import { detectPrs, sessionStats, trainingInsights, weeklyVolumeSeries } from '../../core/workout'
-import type { WorkoutSession } from '../../core/types'
+import type { MealSlot, WorkoutSession } from '../../core/types'
 import type { DashboardCard } from '../../core/prefs'
 import { Chart } from '../../ui/charts'
-import { Bar, Ring } from '../../ui/kit'
+import { Bar, Ring, Sheet, Toggle, haptic } from '../../ui/kit'
+import { AddFoodSheet } from '../food/AddFood'
 import { MEAL_LABEL } from '../food/FoodDetail'
 import { scheduledOn, useLib } from '../workout/shared'
 import { CardioSheet, CheckinSheet, StepsSheet } from '../sheets'
@@ -82,26 +83,63 @@ function Macro({ card, half, k }: WidgetProps & { k: keyof typeof MACRO_META }) 
 
 function MealDiary({ card }: WidgetProps) {
   const { today, prefs, profile } = useApp()
+  const nav = useNavigate()
   const entries = useEntries(today, today)
   const eu = profile.units.energy
   const meals = prefs.nutrition.meals.filter(m => m.visible)
   const f = fmtFormat(card)
+  const [logging, setLogging] = useState<MealSlot | null>(null)
+  const logOn = new Set(f === 'meals' ? card.logMeals ?? [] : [])
+  const total = <span className="small muted num">{energyValue(sum(entries.map(e => e.nutrients)).kcal, eu).toLocaleString('en-GB')} {energyLabel(eu)}</span>
+  const mealLine = (id: string) => { const xs = entries.filter(e => e.meal === id); return xs.length ? `${energyValue(sum(xs.map(e => e.nutrients)).kcal, eu).toLocaleString('en-GB')} ${energyLabel(eu)} · ${xs.length} item${xs.length === 1 ? '' : 's'}` : '—' }
+  const label = (m: { id: string; label: string }) => m.label || MEAL_LABEL[m.id as keyof typeof MEAL_LABEL]
+  // with Log buttons the card can't be one big button (buttons can't sit inside a button): the title and each
+  // meal open the diary, and Log opens food search for that meal right here
+  if (logOn.size) return (
+    <div className="card mealdiary" data-testid="mealdiary-log">
+      <button className="wtitle-btn" onClick={() => nav('/food')} aria-label="Meal diary. Open food diary"><Head icon={<Utensils size={16} />} title="Meal diary" right={total} /></button>
+      <div className="stack" style={{ gap: 2 }}>
+        {meals.map(m => <div key={m.id} className="row between small meal-row">
+          <button className="meal-open" onClick={() => nav('/food')}><span>{label(m)}</span><span className="num muted">{mealLine(m.id)}</span></button>
+          {logOn.has(m.id) && <button className="btn sm log-btn" aria-label={`Log food to ${label(m)}`} onClick={() => { haptic('light'); setLogging(m.id as MealSlot) }}><Plus size={14} /> Log</button>}
+        </div>)}
+      </div>
+      {logging && <AddFoodSheet date={today} meal={logging} onClose={() => setLogging(null)} />}
+    </div>
+  )
   return (
     <TapCard to="/food" label="Meal diary. Open food diary">
-      <Head icon={<Utensils size={16} />} title="Meal diary" right={<span className="small muted num">{energyValue(sum(entries.map(e => e.nutrients)).kcal, eu).toLocaleString('en-GB')} {energyLabel(eu)}</span>} />
+      <Head icon={<Utensils size={16} />} title="Meal diary" right={total} />
       {!entries.length ? <p className="small muted">Nothing logged yet today.</p> : f === 'items' ? (
         <div className="stack" style={{ gap: 4 }}>
           {[...entries].sort((a, b) => b.loggedAt - a.loggedAt).slice(0, 6).map(e => <div key={e.id} className="row between small"><span className="ellipsis">{e.name}</span><span className="num muted">{energyValue(e.nutrients.kcal, eu).toLocaleString('en-GB')}</span></div>)}
         </div>
       ) : (
         <div className="stack" style={{ gap: 4 }}>
-          {meals.map(m => {
-            const xs = entries.filter(e => e.meal === m.id)
-            return <div key={m.id} className="row between small"><span>{m.label || MEAL_LABEL[m.id as keyof typeof MEAL_LABEL]}</span><span className="num muted">{xs.length ? `${energyValue(sum(xs.map(e => e.nutrients)).kcal, eu).toLocaleString('en-GB')} ${energyLabel(eu)} · ${xs.length} item${xs.length === 1 ? '' : 's'}` : '—'}</span></div>
-          })}
+          {meals.map(m => <div key={m.id} className="row between small"><span>{label(m)}</span><span className="num muted">{mealLine(m.id)}</span></div>)}
         </div>
       )}
     </TapCard>
+  )
+}
+
+/** Which meals show a Log button on the meal diary widget (edited from Home's edit mode or Settings > Dashboard). */
+export function MealLogButtonsSheet({ card, onChange, onClose }: { card: DashboardCard; onChange: (logMeals: string[]) => void; onClose: () => void }) {
+  const { prefs } = useApp()
+  const meals = prefs.nutrition.meals.filter(m => m.visible)
+  const on = new Set(card.logMeals ?? [])
+  const any = on.size > 0
+  const label = (m: { id: string; label: string }) => m.label || MEAL_LABEL[m.id as keyof typeof MEAL_LABEL]
+  return (
+    <Sheet title="Log buttons" onClose={onClose}>
+      <p className="small muted">A Log button next to a meal opens food search for that meal, so you don't have to pick it again.</p>
+      <div className="list">
+        <div className="li"><Toggle label="Show Log buttons" checked={any} onChange={v => { haptic('selection'); onChange(v ? meals.map(m => m.id) : []) }} /></div>
+      </div>
+      {any && <><div className="section-title">Meals with a button</div><div className="list">{meals.map(m => <div key={m.id} className="li"><Toggle label={label(m)} checked={on.has(m.id)} onChange={v => { haptic('selection'); onChange(meals.map(x => x.id).filter(id => (id === m.id ? v : on.has(id)))) }} /></div>)}</div></>}
+      {any && (card.format ?? 'meals') !== 'meals' && <p className="note">Log buttons show when the widget displays By meal.</p>}
+      <button className="btn primary" onClick={onClose}>Done</button>
+    </Sheet>
   )
 }
 
