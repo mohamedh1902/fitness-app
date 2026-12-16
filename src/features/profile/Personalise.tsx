@@ -4,13 +4,13 @@ import { BarChart3, ChevronLeft, ChevronRight, Dumbbell, LayoutGrid, Navigation,
 import { useApp } from '../../app/ctx'
 import { saveProfile, saveSettings } from '../../db/repo'
 import { DEFAULT_DASHBOARD } from '../../core/types'
+import { DashboardEditor } from '../dashboard/Editor'
 import { PALETTES, contrast, defaultPrefs, hexToRgb, themeVars, type MacroKey, type NutrientKey, type Prefs, type QuickActionId, type TabId } from '../../core/prefs'
 import { Confirm, Field, Seg, Slider, SortableList, Toggle, haptic } from '../../ui/kit'
 import { detectHaptics } from '../../services/haptics'
 import { QUICK_ACTIONS } from '../QuickActions'
-import { CARD_LABEL } from '../labels'
 
-const TAB_LABEL: Record<TabId, string> = { home: 'Today', food: 'Food', workout: 'Train', progress: 'Progress', profile: 'You' }
+const TAB_LABEL: Record<TabId, string> = { home: 'Today', food: 'Food diary', workout: 'Workouts', progress: 'Progress', profile: 'Settings' }
 const NUTRIENT_LABEL: Record<NutrientKey, string> = { kcal: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', fibre: 'Fibre', sugar: 'Sugars', satFat: 'Saturates', salt: 'Salt' }
 const MACRO_LABEL: Record<MacroKey, string> = { protein: 'Protein', carbs: 'Carbs', fat: 'Fat' }
 
@@ -65,7 +65,7 @@ function Index() {
       <div className="list">{items.map(i => <button key={i.to} className="li" onClick={() => nav(i.to)}><span className="icon-badge">{i.icon}</span><span className="main"><span className="title">{i.title}</span><span className="meta">{i.meta}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
       <p className="tiny muted">Preferences are saved on this device straight away and included in your data export.</p>
       <button className="btn" onClick={() => setReset(true)}><RotateCcw size={16} /> Reset all personalisation</button>
-      {reset && <Confirm title="Reset personalisation?" body="Look, layout and behaviour go back to defaults. Your logs, targets and units are not touched." confirm="Reset" onConfirm={async () => { await setPrefs(() => defaultPrefs()); await saveSettings({ dashboardCards: DEFAULT_DASHBOARD.map(c => ({ ...c })) }); toast('Personalisation reset') }} onClose={() => setReset(false)} />}
+      {reset && <Confirm title="Reset personalisation?" body="Look, layout and behaviour go back to defaults. Your logs, targets and units are not touched." confirm="Reset" onConfirm={async () => { await setPrefs(p => { const d = defaultPrefs(); d.dashboard.notes = p.dashboard.notes; d.dashboard.customLayout = p.dashboard.customLayout; return d }); await saveSettings({ dashboardCards: DEFAULT_DASHBOARD.map(c => ({ ...c })) }); toast('Personalisation reset') }} onClose={() => setReset(false)} />}
     </div>
   )
 }
@@ -148,29 +148,17 @@ function Appearance() {
 // ---- dashboard ----------------------------------------------------------------------------
 
 function Dashboard() {
-  const { settings } = useApp()
   const [d, set] = usePref('dashboard')
-  const cards = settings.dashboardCards
-  const save = (c: typeof cards) => saveSettings({ dashboardCards: c })
   return (
     <div className="page">
       <Head title="Today dashboard" />
-      <Field label="Arrangement"><Seg value={d.layout} onChange={v => set({ layout: v })} options={[{ value: 'stack', label: 'One column' }, { value: 'grid', label: 'Two-column grid' }]} /></Field>
       <div className="list">
         <Toggle label="Compact cards" hint="Less detail, more on screen" checked={d.compact} onChange={v => set({ compact: v })} />
         <Toggle label="Shortcut buttons" hint="A row of your quick actions at the top" checked={d.showShortcuts} onChange={v => set({ showShortcuts: v })} />
       </div>
-      <Section title="Widgets" note="Drag the handle to reorder. In the grid arrangement, half-width widgets sit side by side. You can also tap Edit on the Today screen.">
-        <SortableList label="Dashboard widgets" items={cards} keyOf={c => c.id} onChange={save} render={(c, _i, handle) => (
-          <>
-            <input type="checkbox" className="cbx" aria-label={`Show ${CARD_LABEL[c.id] ?? c.id}`} checked={c.visible} onChange={() => { haptic('selection'); void save(cards.map(x => (x.id === c.id ? { ...x, visible: !x.visible } : x))) }} />
-            <span className="main grow" style={{ opacity: c.visible ? 1 : 0.5 }}><span className="title">{CARD_LABEL[c.id] ?? c.id}</span></span>
-            {d.layout === 'grid' && <button className="chip" style={{ minHeight: 30 }} aria-label={`Size of ${CARD_LABEL[c.id]}`} onClick={() => { haptic('selection'); void save(cards.map(x => (x.id === c.id ? { ...x, size: x.size === 'half' ? 'full' : 'half' } : x))) }}>{c.size === 'half' ? 'Half' : 'Full'}</button>}
-            {handle}
-          </>
-        )} />
+      <Section title="Widgets" note="You can also tap the pencil on the Today screen to edit the dashboard in place.">
+        <DashboardEditor />
       </Section>
-      <button className="btn" onClick={() => { void save(DEFAULT_DASHBOARD.map(c => ({ ...c }))); set({ layout: 'stack', compact: false, showShortcuts: true }) }}><RotateCcw size={16} /> Reset to default layout</button>
     </div>
   )
 }
@@ -184,14 +172,9 @@ function Nav() {
   return (
     <div className="page">
       <Head title="Navigation and shortcuts" />
-      <Field label="Open the app on"><select className="input" value={n.startPage} onChange={e => set({ startPage: e.target.value as TabId })}>{n.tabOrder.filter(t => !n.hiddenTabs.includes(t)).map(t => <option key={t} value={t}>{TAB_LABEL[t]}</option>)}</select></Field>
-      <Section title="Tab bar" note="Today and You always stay visible. The + button for quick add sits in the middle.">
-        <SortableList label="Tab order" items={n.tabOrder} keyOf={t => t} onChange={xs => set({ tabOrder: xs })} render={(t, _i, handle) => (
-          <>
-            <input type="checkbox" className="cbx" aria-label={`Show ${TAB_LABEL[t]} tab`} disabled={t === 'home' || t === 'profile'} checked={!n.hiddenTabs.includes(t)} onChange={() => { haptic('selection'); set({ hiddenTabs: n.hiddenTabs.includes(t) ? n.hiddenTabs.filter(x => x !== t) : [...n.hiddenTabs, t], startPage: n.startPage === t ? 'home' : n.startPage }) }} />
-            <span className="main grow"><span className="title">{TAB_LABEL[t]}</span></span>{handle}
-          </>
-        )} />
+      <Field label="Open the app on"><select className="input" value={n.startPage} onChange={e => set({ startPage: e.target.value as TabId })}>{(Object.keys(TAB_LABEL) as TabId[]).map(t => <option key={t} value={t}>{TAB_LABEL[t]}</option>)}</select></Field>
+      <Section title="Side menu" note="Open the menu with the button at the top left of each main page. On wide screens it stays docked at the side.">
+        <Toggle checked={n.edgeSwipe !== false} onChange={v => set({ edgeSwipe: v })} label="Swipe in from the left edge to open the menu" />
       </Section>
       <Section title="Quick add (+) actions" note="Ticked actions are pinned first, in this order.">
         <SortableList label="Quick add actions" items={[...n.fabActions, ...allQa.filter(q => !n.fabActions.includes(q))]} keyOf={q => q}

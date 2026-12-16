@@ -13,7 +13,7 @@ export type TabId = 'home' | 'food' | 'workout' | 'progress' | 'profile'
 export type QuickActionId = 'food' | 'scan' | 'weight' | 'workout' | 'exercise' | 'water' | 'activity' | 'quick-cal' | 'steps' | 'checkin' | 'ai-food' | 'coach' | 'search'
 export type RangeId = '1W' | '1M' | '3M' | '6M' | '1Y'
 
-export interface DashboardCard { id: string; visible: boolean; size?: 'full' | 'half' }
+export interface DashboardCard { id: string; visible: boolean; size?: 'full' | 'half'; format?: string }
 
 export interface Prefs {
   appearance: {
@@ -32,13 +32,20 @@ export interface Prefs {
     compact: boolean
     shortcuts: QuickActionId[]
     showShortcuts: boolean
+    /** Free-text note shown by the Notes widget. */
+    notes?: string
+    /** The last layout the user arranged themselves, restored by the Custom preset. */
+    customLayout?: DashboardCard[]
+    /** Which preset the current layout came from ('custom' once edited). */
+    preset?: string
   }
   navigation: {
     startPage: TabId
-    tabOrder: TabId[] // 'home' and 'profile' are always shown
-    hiddenTabs: TabId[]
+    tabOrder: TabId[] // legacy: the bottom tab bar was replaced by the side menu
+    hiddenTabs: TabId[] // legacy
     fabActions: QuickActionId[]
     coachButton?: boolean // floating coach button (default on)
+    edgeSwipe?: boolean // swipe from the left edge opens the side menu (default on)
   }
   workout: {
     defaultRestSec: number

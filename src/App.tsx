@@ -185,7 +185,7 @@ function Shell() {
   const closeMenu = useCallback(() => setMenu(false), [])
   const openMenu = useCallback(() => setMenu(true), [])
   const desktop = useMedia('(min-width: 1024px)')
-  useEdgeSwipe(openMenu, !desktop && profile.onboarded)
+  useEdgeSwipe(openMenu, !desktop && profile.onboarded && prefs.navigation.edgeSwipe !== false)
   useEffect(() => { const o = () => setMenu(true); window.addEventListener('open-menu', o); return () => window.removeEventListener('open-menu', o) }, [])
   const [search, setSearch] = useState(false)
   useEffect(() => { const o = () => setSearch(true); window.addEventListener('open-search', o); return () => window.removeEventListener('open-search', o) }, [])

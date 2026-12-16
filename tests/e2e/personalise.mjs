@@ -42,9 +42,8 @@ await step('diary reflects nutrition prefs', async () => {
 })
 await step('dashboard grid + half width + shortcuts', async () => {
   await go('/profile/personalise/dashboard')
-  await page.getByRole('button', { name: 'Two-column grid' }).click()
-  await page.getByRole('button', { name: 'Size of Water' }).click()
-  await page.getByRole('button', { name: 'Size of Weight' }).click()
+  await page.getByRole('button', { name: /^Size of Water/ }).click()
+  await page.getByRole('button', { name: /^Size of Weight/ }).click()
   await menu(page, 'Home')
   await page.locator('.shortcuts').waitFor()
   const halves = await page.locator('.dash.grid .dcell[data-size=half]').count()

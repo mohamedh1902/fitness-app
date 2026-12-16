@@ -5,7 +5,7 @@ import { Archive, ArchiveRestore, BarChart3, BookOpen, Check, ChevronDown, Chevr
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { duplicateTemplate, startWorkout } from '../../db/repo'
-import { addDays, formatDay, startOfWeek, weekday, type DateKey } from '../../core/dates'
+import { addDays, formatDay, startOfWeek, type DateKey } from '../../core/dates'
 import { detectPrs, muscleSets, sessionStats, trainingInsights, weeklyVolumeSeries } from '../../core/workout'
 import { pauseProgramme, programmeProgress, resumeProgramme } from '../../core/programme'
 import { weekTargetFor } from '../../core/periodisation'
@@ -14,7 +14,7 @@ import { MUSCLE_LABEL } from '../../data/exercises'
 import { Chart } from '../../ui/charts'
 import { Bar, Confirm, Empty, Sheet, SortableList, Toggle, haptic } from '../../ui/kit'
 import { ExerciseThumb } from './ExercisePicker'
-import { ProgrammeIcon, StarterTemplates, estMinutes, routineMuscles, useLib } from './shared'
+import { ProgrammeIcon, StarterTemplates, estMinutes, routineMuscles, scheduledOn, useLib } from './shared'
 
 type SectionId = 'programme' | 'workouts' | 'programmes' | 'week' | 'muscles' | 'history' | 'records'
 const SECTIONS: { id: SectionId; label: string }[] = [
@@ -29,15 +29,6 @@ function loadLayout(): Layout {
     if (l?.order) return { ...l, order: [...l.order.filter(id => SECTIONS.some(s => s.id === id)), ...SECTIONS.map(s => s.id).filter(id => !l.order.includes(id))] }
   } catch { /* fall through to default */ }
   return { order: SECTIONS.map(s => s.id), hidden: [], collapsed: [] }
-}
-
-/** Is a routine scheduled for this date by the programme (inside its block, not paused)? */
-function scheduledOn(p: Programme | undefined, date: DateKey) {
-  if (!p || p.archived) return undefined
-  if (p.startDate && date < p.startDate) return undefined
-  if (p.paused && p.pausedOn && date >= p.pausedOn) return undefined
-  if (p.weeks && p.startDate && date >= addDays(p.startDate, p.weeks * 7 + (p.pausedDays ?? 0))) return undefined
-  return p.schedule[weekday(date)]
 }
 
 export default function WorkoutHome() {

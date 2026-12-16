@@ -4,14 +4,15 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Activity, Check, Droplet, Dumbbell, HeartPulse, Moon, Plus, Scale, Settings2, Footprints, Minus, Pencil, Search as SearchIcon } from 'lucide-react'
 import { useApp } from '../app/ctx'
 import { db } from '../db/db'
-import { saveSettings, startWorkout } from '../db/repo'
+import { startWorkout } from '../db/repo'
 import { sum } from '../core/nutrition'
 import { addDays, formatDay, weekday } from '../core/dates'
 import { energyLabel, energyValue, fmtWeight } from '../core/units'
 import { readiness } from '../core/wellness'
-import { Bar, MacroBar, Ring, SortableList, haptic } from '../ui/kit'
+import { Bar, MacroBar, Ring, haptic } from '../ui/kit'
 import { QUICK_ACTIONS, QuickActionRunner, useInstantAction } from './QuickActions'
-import { CARD_LABEL } from './labels'
+import { DashboardEditor } from './dashboard/Editor'
+import { WIDGET_COMPONENTS } from './dashboard/widgets'
 import type { QuickActionId } from '../core/prefs'
 import { CheckinSheet, StepsSheet, WeightSheet, useWater } from './sheets'
 
@@ -23,7 +24,7 @@ export function Home() {
   const [editing, setEditing] = useState(false)
   const instant = useInstantAction()
   const dash = prefs.dashboard
-  const sizeOf = (id: string) => (dash.layout === 'grid' ? settings.dashboardCards.find(c => c.id === id)?.size ?? 'full' : 'full')
+  const sizeOf = (id: string) => settings.dashboardCards.find(c => c.id === id)?.size ?? 'full'
   const half = (id: string) => sizeOf(id) === 'half'
   const entries = useLiveQuery(() => db.entries.where('date').equals(today).toArray(), [today], [])
   const activity = useLiveQuery(() => db.activity.get(today), [today])
@@ -171,12 +172,12 @@ export function Home() {
     ),
   }
 
-  const visible = settings.dashboardCards.filter(c => c.visible && cards[c.id])
+  const visible = settings.dashboardCards.filter(c => c.visible && (cards[c.id] || WIDGET_COMPONENTS[c.id]))
   const runAction = (id: QuickActionId) => { haptic('light'); if (!instant(id)) setAction(id as Exclude<QuickActionId, 'water' | 'workout' | 'exercise' | 'coach' | 'search'>) }
   return (
     <div className="page">
       <header className="pagehead">
-        <div><h1>{greeting()}{profile.name ? `, ${profile.name}` : ''}</h1></div>
+        <div><h1 className="greet">{greeting()}{profile.name ? `, ${profile.name}` : ''}<small>{formatDay(today, { weekday: 'long', day: 'numeric', month: 'long' })}</small></h1></div>
         {editing
           ? <button className="btn sm primary" onClick={() => { haptic('success'); setEditing(false) }}><Check size={16} /> Done</button>
           : <div className="row" style={{ gap: 4 }}>
@@ -186,18 +187,7 @@ export function Home() {
             </div>}
       </header>
       {editing ? (
-        <div className="stack fadein">
-          <p className="small muted">Drag to reorder, untick to hide{dash.layout === 'grid' ? ', tap the size to make a widget half or full width' : ''}.</p>
-          <SortableList label="Dashboard widgets" items={settings.dashboardCards} keyOf={c => c.id} onChange={xs => void saveSettings({ dashboardCards: xs })} render={(c, _i, handle) => (
-            <>
-              <input type="checkbox" className="cbx" aria-label={`Show ${CARD_LABEL[c.id] ?? c.id}`} checked={c.visible} onChange={() => { haptic('selection'); void saveSettings({ dashboardCards: settings.dashboardCards.map(x => (x.id === c.id ? { ...x, visible: !x.visible } : x)) }) }} />
-              <span className="main grow" style={{ opacity: c.visible ? 1 : 0.5 }}><span className="title">{CARD_LABEL[c.id] ?? c.id}</span></span>
-              {dash.layout === 'grid' && <button className="chip" style={{ minHeight: 30 }} aria-label={`Size of ${CARD_LABEL[c.id] ?? c.id}`} onClick={() => { haptic('selection'); void saveSettings({ dashboardCards: settings.dashboardCards.map(x => (x.id === c.id ? { ...x, size: x.size === 'half' ? 'full' as const : 'half' as const } : x)) }) }}>{c.size === 'half' ? 'Half' : 'Full'}</button>}
-              {handle}
-            </>
-          )} />
-          <button className="btn" onClick={() => nav('/profile/personalise/dashboard')}>More layout options</button>
-        </div>
+        <DashboardEditor />
       ) : (
         <>
           {dash.showShortcuts && dash.shortcuts.length > 0 && (
@@ -205,8 +195,8 @@ export function Home() {
               {dash.shortcuts.map(id => <button key={id} className="shortcut" onClick={() => runAction(id)}><span className="icon-badge">{QUICK_ACTIONS[id].icon}</span><span>{QUICK_ACTIONS[id].label}</span></button>)}
             </div>
           )}
-          <div className={`dash ${dash.layout}`} data-compact={dash.compact || undefined}>
-            {visible.map(c => <div key={c.id} className="dcell" data-size={sizeOf(c.id)}>{cards[c.id]}</div>)}
+          <div className="dash grid" data-compact={dash.compact || undefined}>
+            {visible.map(c => <div key={c.id} className="dcell" data-size={sizeOf(c.id)} data-widget={c.id}>{cards[c.id] ?? WIDGET_COMPONENTS[c.id]({ card: c, half: c.size === 'half' })}</div>)}
           </div>
           {visible.length === 0 && <div className="card"><p className="muted">All widgets are hidden.</p><button className="btn" onClick={() => setEditing(true)}>Choose widgets</button></div>}
         </>

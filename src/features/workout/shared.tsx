@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { addDays, weekday, type DateKey } from '../../core/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Activity, Dumbbell, Flame, Heart, Mountain, Target, Trophy, Zap, type LucideIcon } from 'lucide-react'
 import { useApp } from '../../app/ctx'
@@ -86,3 +87,11 @@ export function StarterTemplates({ label }: { label?: string }) {
   </>
 }
 
+/** Is a routine scheduled for this date by the programme (inside its block, not paused)? */
+export function scheduledOn(p: Programme | undefined, date: DateKey) {
+  if (!p || p.archived) return undefined
+  if (p.startDate && date < p.startDate) return undefined
+  if (p.paused && p.pausedOn && date >= p.pausedOn) return undefined
+  if (p.weeks && p.startDate && date >= addDays(p.startDate, p.weeks * 7 + (p.pausedDays ?? 0))) return undefined
+  return p.schedule[weekday(date)]
+}
