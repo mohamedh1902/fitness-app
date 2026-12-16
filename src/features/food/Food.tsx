@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { CalendarDays, ChefHat, ChevronLeft, ChevronRight, Copy, MoreHorizontal, Plus, Save, Trash2, Ban } from 'lucide-react'
+import { CalendarDays, ChefHat, ChevronLeft, ChevronRight, Copy, MoreHorizontal, Pencil, Plus, Save, Trash2, Ban } from 'lucide-react'
+import { SwipeRow } from '../../ui/SwipeRow'
 import { useApp } from '../../app/ctx'
 import { db } from '../../db/db'
 import { copyEntries, deleteEntries, logFood, saveMeal, updateEntry } from '../../db/repo'
@@ -101,13 +102,18 @@ function Diary() {
               </div>
             </div>
             {list.map(e => (
-              <button key={e.id} className={`li${compact ? ' tight' : ''}`} onClick={() => setEditing(e)}>
+              <SwipeRow key={e.id} label={e.name} actions={[
+                { label: 'Edit', icon: <Pencil size={18} />, tone: 'accent', onAction: () => setEditing(e) },
+                { label: 'Delete', icon: <Trash2 size={18} />, tone: 'danger', onAction: async () => { await deleteEntries([e.id]); toast(`Deleted ${e.name}`, { undo: true }) } },
+              ]}>
+              <button className={`li${compact ? ' tight' : ''}`} onClick={() => setEditing(e)}>
                 <span className="main">
                   <span className="title">{e.name}</span>
                   {!compact && <span className="meta">{[e.brand, e.source === 'quick' ? 'quick add' : e.grams === 0 && e.source === 'mfp' ? e.servingLabel : `${+e.servingCount.toFixed(2)} × ${e.servingLabel}`].filter(Boolean).join(' · ')}{e.estimated ? ' · estimate' : ''}</span>}
                 </span>
                 <span className="end small num"><b>{energyValue(e.nutrients.kcal, eu)}</b>{!compact && <><br /><span className="faint">{nutrientLine(e.nutrients, np.prominent.filter(k => k !== 'kcal').slice(0, 2), eu)}</span></>}{compact && e.estimated && <span className="faint"> ~</span>}</span>
               </button>
+              </SwipeRow>
             ))}
           </section>
         )

@@ -307,7 +307,7 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .slider::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--p), var(--line2) var(--p)); }
 .slider::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); border: 0; }
 .slider::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); border: 0; }
-.sortrow { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 4px 4px 4px 16px; background: var(--card); touch-action: pan-y; }
+.sortrow { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 4px 4px 4px 16px; background: var(--card); touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .draghandle { display: grid; place-items: center; width: 40px; height: 44px; color: var(--ink3); touch-action: none; cursor: grab; }
 .sr-only-focusable { width: 30px !important; min-width: 30px; color: var(--ink3); }
 @media (pointer: coarse) { .sr-only-focusable { position: absolute !important; width: 1px !important; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .sr-only-focusable:focus-visible { position: static !important; width: 30px !important; height: auto; clip: auto; } }
@@ -517,3 +517,22 @@ button:disabled > .hapsw { pointer-events: none; }
 .scrim.swap { animation: none; }
 .scrim.swap > .sheet { animation: swapin calc(.22s * var(--t)) ease-out; }
 @keyframes swapin { from { opacity: .5; transform: translateY(10px); } }
+
+/* swipe rows: actions sit behind the row and are revealed by swiping left */
+.swipe { position: relative; overflow: hidden; border-top: 1px solid var(--line); }
+.list > .swipe:first-child { border-top: 0; }
+.swipe-body { position: relative; z-index: 1; display: flex; align-items: center; background: var(--card); touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: transform .24s cubic-bezier(.2, .8, .2, 1); }
+.swipe-body.dragging { transition: none; }
+.swipe-body > .li, .swipe-body > .setrow, .swipe-body > .card { border-top: 0; flex: 1; min-width: 0; }
+.swipe.swipe-card { border: 0; border-radius: var(--r); }
+.swipe.swipe-card > .swipe-body { background: transparent; }
+.swipe.swipe-set { border: 0; }
+.swipe.swipe-set .swipe-act { font-size: 11px; }
+.swipe-actions { position: absolute; top: 0; right: 0; bottom: 0; display: flex; }
+.swipe-act { flex: 1; display: grid; place-content: center; justify-items: center; gap: 2px; border: 0; color: #fff; font-size: 12px; font-weight: 600; background: var(--ink2); }
+.swipe-act.danger { background: var(--bad, #dc2626); }
+.swipe-act.accent { background: var(--accent); color: var(--on-accent, #fff); }
+.swipe-act.neutral { background: color-mix(in srgb, var(--ink) 55%, var(--card)); }
+.swipe-more { flex: none; margin-right: 6px; color: var(--ink3, var(--ink2)); }
+@media (hover: none) { .swipe-more { display: none; } }
+@media (hover: hover) { .swipe-more { opacity: .35; } .swipe:hover .swipe-more, .swipe-more:focus-visible { opacity: 1; } }

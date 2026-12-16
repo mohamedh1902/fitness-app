@@ -9,6 +9,7 @@ import { recipeNutrition, scale } from '../../core/nutrition'
 import type { Recipe, RecipeIngredient } from '../../core/types'
 import { Confirm, Empty, Field, NumInput, Seg, haptic } from '../../ui/kit'
 import { AddFoodSheet } from './AddFood'
+import { SwipeRow } from '../../ui/SwipeRow'
 import { FoodDetailSheet, NutrientPanel } from './FoodDetail'
 
 export default function Recipes() {
@@ -17,13 +18,16 @@ export default function Recipes() {
 
 function List() {
   const nav = useNavigate()
+  const { toast } = useApp()
   const recipes = useLiveQuery(() => db.recipes.orderBy('name').toArray(), [], [])
   return (
     <div className="page">
       <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav('/food')}><ChevronLeft /></button><h2 className="grow">Recipes</h2><button className="btn sm primary" onClick={() => nav('/food/recipes/new')}><Plus size={16} /> New</button></header>
       {recipes.length ? <div className="list">{recipes.map(r => {
         const n = recipeNutrition(r)
-        return <button key={r.id} className="li" onClick={() => nav(`/food/recipes/${r.id}`)}><span className="main"><span className="title">{r.name}</span><span className="meta">{r.servings} serving{r.servings === 1 ? '' : 's'} · {r.ingredients.length} ingredients</span></span><span className="end small"><b>{Math.round(n.perServing.kcal)}</b> kcal<br /><span className="faint">P {Math.round(n.perServing.protein)} g</span></span></button>
+        return <SwipeRow key={r.id} label={r.name} actions={[
+          { label: 'Delete', icon: <Trash2 size={18} />, tone: 'danger', onAction: async () => { await deleteRecipe(r.id); toast('Recipe deleted') }, confirm: { title: `Delete ${r.name}?`, body: 'Diary entries already logged from it are kept.' } },
+        ]}><button className="li" onClick={() => nav(`/food/recipes/${r.id}`)}><span className="main"><span className="title">{r.name}</span><span className="meta">{r.servings} serving{r.servings === 1 ? '' : 's'} · {r.ingredients.length} ingredients</span></span><span className="end small"><b>{Math.round(n.perServing.kcal)}</b> kcal<br /><span className="faint">P {Math.round(n.perServing.protein)} g</span></span></button></SwipeRow>
       })}</div> : <Empty icon={<ChefHat size={30} />} title="No recipes yet" body="Build a recipe from ingredients and the app works out nutrition per serving and per 100 g." action={<button className="btn primary" onClick={() => nav('/food/recipes/new')}>Create a recipe</button>} />}
     </div>
   )

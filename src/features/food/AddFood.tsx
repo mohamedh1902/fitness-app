@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Barcode, ChefHat, Heart, History, Loader2, PenLine, Plus, Search, Sparkles, Zap, BookOpen } from 'lucide-react'
+import { Barcode, ChefHat, Heart, HeartOff, History, Trash2, Loader2, PenLine, Plus, Search, Sparkles, Zap, BookOpen } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
-import { logFood, logItems, quickAdd, recentFoods, upsertFood } from '../../db/repo'
+import { logFood, logItems, quickAdd, recentFoods, toggleFavourite, upsertFood } from '../../db/repo'
+import { SwipeRow } from '../../ui/SwipeRow'
 import { lookupBarcode, offContributeUrl, searchFoods, searchBudget, FoodLookupError } from '../../services/openFoodFacts'
 import { offQuery, parseFoodQuery, rankFoods, type ParsedQuery } from '../../core/foodSearch'
 import { loadGenericFoods } from '../../data/genericFoods'
@@ -175,16 +176,20 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
         </div>
       ))}</div> : <Empty icon={<History size={28} />} title="No recent foods" body="Foods you log appear here for one-tap re-logging." />)}
 
-      {tab === 'favourites' && (favourites.length ? <div className="list">{favourites.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} />)}</div> : <Empty icon={<Heart size={28} />} title="No favourites yet" body="Tap the heart on any food to keep it here." />)}
+      {tab === 'favourites' && (favourites.length ? <div className="list">{favourites.map(f => <SwipeRow key={f.id} label={f.name} actions={[
+        { label: 'Unfavourite', icon: <HeartOff size={18} />, tone: 'neutral', onAction: async () => { await toggleFavourite(f.id); toast(`${f.name} removed from favourites`) } },
+      ]}><FoodRow f={f} onClick={() => setDetail(f)} /></SwipeRow>)}</div> : <Empty icon={<Heart size={28} />} title="No favourites yet" body="Tap the heart on any food to keep it here." />)}
       {tab === 'mine' && (mine.length ? <div className="list">{mine.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} />)}</div> : <Empty icon={<PenLine size={28} />} title="No custom foods" body="Create foods from a label or correct database entries." action={<button className="btn" onClick={() => setSub('custom')}>Create food</button>} />)}
       {tab === 'recipes' && (recipes.length ? <div className="list">{recipes.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} />)}</div> : <Empty icon={<ChefHat size={28} />} title="No recipes" body="Build recipes in Food → Recipes." />)}
       {tab === 'meals' && (meals.length ? <div className="list">{meals.map(m => {
         const t = sum(m.items.map(i => i.nutrients))
         return (
-          <button key={m.id} className="li" onClick={async () => { await logItems(m.items, date, meal, m.name); haptic('success'); toast(`Logged ${m.name}`, { undo: true }); onClose() }}>
+          <SwipeRow key={m.id} label={m.name} actions={[
+            { label: 'Delete', icon: <Trash2 size={18} />, tone: 'danger', onAction: async () => { await db.meals.delete(m.id); toast(`Deleted saved meal ${m.name}`) }, confirm: { title: `Delete saved meal ${m.name}?`, body: 'Diary entries already logged from it are kept.' } },
+          ]}><button className="li" onClick={async () => { await logItems(m.items, date, meal, m.name); haptic('success'); toast(`Logged ${m.name}`, { undo: true }); onClose() }}>
             <span className="main"><span className="title">{m.name}</span><span className="meta">{m.items.map(i => i.name).join(', ')}</span></span>
             <span className="end small"><b>{Math.round(t.kcal)}</b> kcal</span>
-          </button>)
+          </button></SwipeRow>)
       })}</div> : <Empty icon={<BookOpen size={28} />} title="No saved meals" body="In your diary, open a meal's menu and choose “Save as meal”." />)}
     </Sheet>
   )

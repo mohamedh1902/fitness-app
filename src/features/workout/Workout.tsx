@@ -6,7 +6,8 @@ import { useApp } from '../../app/ctx'
 import { Figure } from '../../ui/figure/Figure'
 import { PATTERNS } from '../../ui/figure/patterns'
 import { db, uid } from '../../db/db'
-import { deleteSession } from '../../db/repo'
+import { deleteSession, templateFromSession } from '../../db/repo'
+import { SwipeRow } from '../../ui/SwipeRow'
 import { formatDay } from '../../core/dates'
 import { detectPrs, sessionStats, muscleSets } from '../../core/workout'
 import type { Progression, SetType, TemplateExercise, TemplateSet, WorkoutSession, WorkoutTemplate } from '../../core/types'
@@ -185,6 +186,7 @@ function Library() {
 
 function HistoryList() {
   const nav = useNavigate()
+  const { toast } = useApp()
   const lib = useLib()
   const sessions = useLiveQuery(() => db.sessions.where('status').equals('completed').reverse().sortBy('startedAt'), [], [] as WorkoutSession[])
   const [q, setQ] = useState('')
@@ -193,7 +195,11 @@ function HistoryList() {
     <div className="page">
       <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav('/workout')}><ChevronLeft /></button><h2 className="grow">History</h2></header>
       <div className="search"><input aria-label="Filter workouts" placeholder="Filter by workout or exercise" value={q} onChange={e => setQ(e.target.value)} /></div>
-      {list.length ? <div className="list">{list.map(s => { const st = sessionStats(s, lib); return <button key={s.id} className="li" onClick={() => nav(`/workout/session/${s.id}`)}><span className="main"><span className="title">{s.name}</span><span className="meta">{formatDay(s.date)} · {st.durationMin ?? '?'} min · {st.sets} sets</span></span><span className="end small num">{Math.round(st.volume).toLocaleString('en-GB')} kg</span></button> })}</div> : <Empty icon={<History size={28} />} title="No workouts yet" />}
+      {list.length ? <div className="list">{list.map(s => { const st = sessionStats(s, lib); return <SwipeRow key={s.id} label={s.name} actions={[
+        { label: 'Save as workout', icon: <Copy size={18} />, tone: 'accent', onAction: async () => { await templateFromSession(s, s.name); toast(`Saved “${s.name}” to your workouts`) } },
+        // completed history: always confirmed, and undoable
+        { label: 'Delete', icon: <Trash2 size={18} />, tone: 'danger', onAction: async () => { await deleteSession(s.id); toast('Workout deleted', { undo: true }) }, confirm: { title: `Delete ${s.name} on ${formatDay(s.date)}?`, body: 'This removes a completed workout from your history. Records and analytics will be recalculated. You can undo straight afterwards.', button: 'Delete workout' } },
+      ]}><button className="li" onClick={() => nav(`/workout/session/${s.id}`)}><span className="main"><span className="title">{s.name}</span><span className="meta">{formatDay(s.date)} · {st.durationMin ?? '?'} min · {st.sets} sets</span></span><span className="end small num">{Math.round(st.volume).toLocaleString('en-GB')} kg</span></button></SwipeRow> })}</div> : <Empty icon={<History size={28} />} title="No workouts yet" />}
     </div>
   )
 }

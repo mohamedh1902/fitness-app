@@ -14,6 +14,7 @@ import { MUSCLE_LABEL } from '../../data/exercises'
 import { Chart } from '../../ui/charts'
 import { Bar, Confirm, Empty, Sheet, SortableList, Toggle, haptic } from '../../ui/kit'
 import { ExerciseThumb } from './ExercisePicker'
+import { SwipeRow } from '../../ui/SwipeRow'
 import { ProgrammeIcon, StarterTemplates, estMinutes, routineMuscles, scheduledOn, useLib } from './shared'
 
 type SectionId = 'programme' | 'workouts' | 'programmes' | 'week' | 'muscles' | 'history' | 'records'
@@ -33,7 +34,7 @@ function loadLayout(): Layout {
 
 export default function WorkoutHome() {
   const nav = useNavigate()
-  const { today, profile } = useApp()
+  const { today, profile, toast } = useApp()
   const lib = useLib()
   const templates = useLiveQuery(() => db.templates.orderBy('name').toArray(), [], [] as WorkoutTemplate[])
   const sessions = useLiveQuery(() => db.sessions.where('status').equals('completed').toArray(), [], [] as WorkoutSession[])
@@ -65,7 +66,12 @@ export default function WorkoutHome() {
     workouts: () => <>
       <div className="row wrap"><button className="btn sm" onClick={() => nav('/workout/routine/new')}><Plus size={16} /> New workout</button><StarterTemplates label="Templates" /></div>
       {templates.length ? <div className="stack" style={{ gap: 8 }}>{templates.map(t => (
-        <div key={t.id} className="card routine">
+        <SwipeRow key={t.id} className="swipe-card" more={false} label={t.name} actions={[
+          { label: 'Edit', icon: <Pencil size={18} />, tone: 'neutral', onAction: () => nav(`/workout/routine/${t.id}`) },
+          { label: 'Copy', icon: <Copy size={18} />, tone: 'accent', onAction: async () => { await duplicateTemplate(t.id); toast(`${t.name} duplicated`) } },
+          { label: 'Delete', icon: <Trash2 size={18} />, tone: 'danger', onAction: () => setDel(t) },
+        ]}>
+        <div className="card routine">
           <button className="routine-main" onClick={() => nav(`/workout/routine/${t.id}`)} aria-label={`Edit ${t.name}`}>
             <span className="title">{t.name}</span>
             <span className="meta">{t.exercises.length} exercises · about {estMinutes(t)} min</span>
@@ -73,7 +79,7 @@ export default function WorkoutHome() {
           </button>
           <button className="iconbtn" aria-label={`More actions for ${t.name}`} onClick={() => setMenu(t)}><MoreHorizontal size={18} /></button>
           <button className="iconbtn filled" aria-label={`Start ${t.name}`} onClick={() => go(t)}><Play size={18} /></button>
-        </div>))}</div>
+        </div></SwipeRow>))}</div>
         : <Empty icon={<Dumbbell size={28} />} title="No workouts yet" body="Create one, use a template, or finish a workout and save it." action={<StarterTemplates />} />}
     </>,
     programmes: () => <ProgrammeList programmes={programmes} />,
@@ -206,7 +212,11 @@ export function ProgrammeList({ programmes }: { programmes: Programme[] }) {
   const archived = programmes.filter(p => p.archived)
   const activate = async (p: Programme) => { await db.transaction('rw', db.programmes, async () => { await db.programmes.toCollection().modify({ active: false }); await db.programmes.put({ ...p, active: true, archived: false, startDate: p.startDate ?? today }) }); haptic('success'); toast(`${p.name} is now your active programme`) }
   const row = (p: Programme) => (
-    <div key={p.id} className="li">
+    <SwipeRow key={p.id} more={false} label={p.name} actions={[
+      { label: p.archived ? 'Restore' : 'Archive', icon: p.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />, tone: 'neutral', onAction: async () => { await db.programmes.put({ ...p, archived: !p.archived, active: p.archived ? p.active : false }); toast(p.archived ? 'Programme restored' : 'Programme archived') } },
+      { label: 'Delete', icon: <Trash2 size={18} />, tone: 'danger', onAction: () => setDel(p) },
+    ]}>
+    <div className="li">
       <ProgrammeIcon p={p} />
       <button className="main" style={{ background: 'none', border: 0, textAlign: 'left', padding: 0 }} onClick={() => nav(`/workout/programme/${p.id}`)}>
         <span className="title" style={{ display: 'block' }}>{p.name}{p.active && !p.archived && <span className="tag accent" style={{ marginLeft: 6 }}>Active</span>}</span>
@@ -217,6 +227,7 @@ export function ProgrammeList({ programmes }: { programmes: Programme[] }) {
       <button className="iconbtn" aria-label={p.archived ? `Restore ${p.name}` : `Archive ${p.name}`} onClick={async () => { await db.programmes.put({ ...p, archived: !p.archived, active: p.archived ? p.active : false }); toast(p.archived ? 'Programme restored' : 'Programme archived') }}>{p.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}</button>
       {p.archived && <button className="iconbtn" aria-label={`Delete ${p.name}`} onClick={() => setDel(p)}><Trash2 size={16} /></button>}
     </div>
+    </SwipeRow>
   )
   return <>
     <div className="row wrap"><button className="btn sm" onClick={() => nav('/workout/programme/new')}><Plus size={16} /> New programme</button><StarterTemplates label="From a template" /></div>

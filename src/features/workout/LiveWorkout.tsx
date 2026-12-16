@@ -5,6 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, ChevronDown, ChevronUp, Copy, Flame, Info, Link2, MoreHorizontal, Pause, Play, Plus, Repeat, Settings2, SkipForward, StickyNote, Target, Timer, Trash2, TrendingUp, Trophy, Undo2, Wrench, X } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
+import { SwipeRow } from '../../ui/SwipeRow'
 import { finishWorkout, saveSession, templateFromSession, deleteSession } from '../../db/repo'
 import { defaultIncrement, detectPrs, lastPerformance, sessionStats, suggestNext, type PrHit, type Suggestion } from '../../core/workout'
 import { readiness } from '../../core/wellness'
@@ -220,7 +221,11 @@ function Session({ initial }: { initial: WorkoutSession }) {
                 const n = e.sets.slice(0, si + 1).filter(x => x.type !== 'warmup').length
                 if (!wp.showWarmups && set.type === 'warmup' && !set.done) return null
                 return (
-                  <div key={set.id} className={`setrow${set.done ? ' done' : ''}`} role="row">
+                  <SwipeRow key={set.id} className="swipe-set" more={false} label={`Set ${si + 1}`} actions={[
+                    { label: 'Copy', icon: <Copy size={16} />, tone: 'neutral', onAction: () => update(x => { x.exercises[ei].sets.splice(si + 1, 0, { ...set, id: uid(), done: false, completedAt: undefined }); return x }, 'copy set') },
+                    { label: 'Delete', icon: <Trash2 size={16} />, tone: 'danger', onAction: () => { update(x => { x.exercises[ei].sets.splice(si, 1); return x }, `delete set ${si + 1}`); toast('Set deleted. Use undo at the top to bring it back.') } },
+                  ]}>
+                  <div className={`setrow${set.done ? ' done' : ''}`} role="row">
                     <button className={`setno ${set.type}`} aria-label={`Set ${si + 1}, ${set.type}. Options`} onClick={() => setSheet({ kind: 'set', ei, si })}>{TYPE_LABEL[set.type] || n}</button>
                     {wp.showPrevious && <button className="prev" style={{ background: 'none', border: 0, minHeight: 40 }} aria-label={p ? `Previous ${p.kg} by ${p.reps}, tap to copy` : 'No previous'} onClick={() => p && setSet(ei, si, { kg: p.kg, reps: p.reps })}>{p ? `${fmtLoad(p.kg, wu)}×${p.reps}` : '—'}</button>}
                     <input inputMode="decimal" aria-label={`Set ${si + 1} weight`} placeholder={sg ? fmtLoad(sg.kg, wu) : p ? fmtLoad(p.kg, wu) : '0'} value={set.kg ? fmtLoad(set.kg, wu) : ''} onChange={ev => { const v = parseFloat(ev.target.value.replace(',', '.')); setSet(ei, si, { kg: Number.isFinite(v) ? toKgFromLoad(v, wu) : 0 }) }} />
@@ -238,6 +243,7 @@ function Session({ initial }: { initial: WorkoutSession }) {
                       </div>
                     )}
                   </div>
+                  </SwipeRow>
                 )
               })}
             </div>

@@ -13,7 +13,7 @@ const sheet = () => page.locator('[role=dialog]').last()
 async function addIng(q, grams) {
   await page.getByRole('button', { name: 'Add ingredient' }).click()
   await sheet().getByLabel('Search foods, brands or barcodes').fill(q)
-  await sheet().locator('.list').first().getByRole('button').first().click()
+  await sheet().locator('.section-title', { hasText: 'Your foods' }).locator('xpath=following-sibling::div[1]').locator('button.li').first().click()
   await sheet().getByLabel('Quantity').fill(String(grams))
   await sheet().getByRole('button', { name: 'Use this amount' }).click()
   await page.waitForTimeout(300)
