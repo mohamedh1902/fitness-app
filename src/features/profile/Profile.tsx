@@ -338,15 +338,18 @@ function Notifications() {
 }
 
 function Integrations() {
-  const rows = [
-    { name: 'Apple Health / Apple Watch', status: 'Needs the iOS app build', body: 'HealthKit is only available to native iOS apps. The data model is ready: steps, active energy, workouts, sleep, resting heart rate and HRV import into the same tables you log manually, with source IDs that prevent double counting. Needs an Apple Developer account and the Capacitor build.' },
-    { name: 'Google Health Connect', status: 'Needs the Android app build', body: 'Same import path as Apple Health via the Health Connect API on Android 14+.' },
-    { name: 'Open Food Facts', status: 'Connected (no account needed)', body: 'Free, open database with strong UK supermarket coverage. Used for search and barcode lookups from your device.' },
+  const nav = useNavigate()
+  const rows: { name: string; status: string; good?: boolean; body: string; action?: [string, string] }[] = [
+    { name: 'Apple Health / Apple Watch', status: 'Import from export file', good: true, action: ['Import Apple Health export', '/profile/data/import/apple-health'], body: 'Works now on iPhone: export from the Health app and import steps, active energy, sleep, resting heart rate, HRV, weight and cardio workouts. Re-import any time; anything already here is skipped. Automatic background sync needs HealthKit, which only native iOS apps can use: that needs the Capacitor iOS build, an Apple Developer account (about £79 a year) and App Store or TestFlight distribution.' },
+    { name: 'Fitbit', status: 'Via Apple Health', good: true, action: ['Import Apple Health export', '/profile/data/import/apple-health'], body: 'The old Fitbit Web API was switched off on 2 November 2026. On iPhone, the Google Health app can now sync Fitbit steps, distance, heart rate, sleep and workouts into Apple Health (Google Health → Connections → Apps and services → Apple Health), and the Apple Health import brings them in here. A direct connection would use the new Google Health API, which needs a Google Cloud project, an OAuth client, Google\'s review of the health data scopes for anyone other than test users, and a small server to keep sign-in tokens safe. That isn\'t built.' },
+    { name: 'Google Health Connect', status: 'Needs the Android app build', body: 'Android only. Same import path as Apple Health via the Health Connect API on Android 14+.' },
+    { name: 'Strong and MyFitnessPal', status: 'Import ready', good: true, action: ['Import from other apps', '/profile/data/import'], body: 'One-off imports from their official export files, with preview, duplicate skipping and undo.' },
+    { name: 'Open Food Facts', status: 'Connected (no account needed)', good: true, body: 'Free, open database with strong UK supermarket coverage. Used for search and barcode lookups from your device.' },
     { name: 'UK CoFID (McCance & Widdowson)', status: 'Import ready, data file needed', body: "The UK government's composition dataset for generic foods. It's published under the Open Government Licence; it will be bundled once the file is added to the project." },
     { name: 'Anthropic (Claude)', status: 'Add your key in AI coach', body: 'Powers the coach chat and photo/text meal estimates. In production this runs through a server so no key lives on the phone.' },
     { name: 'Cloud sync and backup', status: 'Not set up', body: 'Your data is stored on this device and survives restarts. The sync design targets Supabase (Postgres, UK/EU region) with row-level security; it needs an account to be created before it can be switched on. Until then, use Export regularly.' },
   ]
-  return <div className="page"><Back title="Integrations" />{rows.map(r => <div key={r.name} className="card"><div className="cardhead"><b>{r.name}</b><span className={`tag ${r.status.startsWith('Connected') ? 'good' : ''}`}>{r.status}</span></div><p className="small muted">{r.body}</p></div>)}</div>
+  return <div className="page"><Back title="Integrations" />{rows.map(r => <div key={r.name} className="card"><div className="cardhead"><b>{r.name}</b><span className={`tag ${r.good ? 'good' : ''}`}>{r.status}</span></div><p className="small muted">{r.body}</p>{r.action && <button className="btn sm" onClick={() => nav(r.action![1])}>{r.action[0]}</button>}</div>)}</div>
 }
 
 function AiSettings() {

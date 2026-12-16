@@ -4,7 +4,8 @@ import { db, uid, type ImportBatch } from './db'
 import type { Equipment, Exercise, SessionExercise, WorkoutSession } from '../core/types'
 import type { StrongParse } from '../core/importers/strong'
 import { lbToKg } from '../core/units'
-import type { CardioSession, FoodEntry, Measurement, WeightEntry } from '../core/types'
+import type { ActivityDay, CardioSession, FoodEntry, Measurement, WeightEntry, WellnessCheckin } from '../core/types'
+import type { HealthParse, HealthWorkout } from '../core/importers/appleHealth'
 import type { MfpParse, MfpFood, MfpExercise } from '../core/importers/mfp'
 
 export type ExerciseChoice = { kind: 'existing'; id: string } | { kind: 'new' }
@@ -74,12 +75,14 @@ export async function applyStrong(p: StrongParse, o: { fileName: string; unit: '
 export async function undoImport(id: string): Promise<void> {
   const b = await db.imports.get(id)
   if (!b) return
-  await db.transaction('rw', [db.sessions, db.exercises, db.entries, db.weights, db.cardio, db.foods, db.templates, db.measurements, db.imports], async () => {
+  await db.transaction('rw', [db.sessions, db.exercises, db.entries, db.weights, db.cardio, db.foods, db.templates, db.measurements, db.activity, db.wellness, db.imports], async () => {
     const own = <T extends { importId?: string }>(rows: (T | undefined)[]) => rows.filter((r): r is T => !!r && r.importId === id)
     if (b.ids.sessions?.length) await db.sessions.bulkDelete(own(await db.sessions.bulkGet(b.ids.sessions)).map(s => s.id))
     if (b.ids.entries?.length) await db.entries.bulkDelete(own(await db.entries.bulkGet(b.ids.entries)).map(s => s.id))
     if (b.ids.weights?.length) await db.weights.bulkDelete(own(await db.weights.bulkGet(b.ids.weights)).map(s => s.id))
     if (b.ids.cardio?.length) await db.cardio.bulkDelete((await db.cardio.bulkGet(b.ids.cardio)).filter(c => c && c.externalId?.startsWith(`${id}:`)).map(c => c!.id))
+    if (b.ids.activity?.length) await db.activity.bulkDelete(own(await db.activity.bulkGet(b.ids.activity)).map(a => a.date))
+    if (b.ids.wellness?.length) await db.wellness.bulkDelete(own(await db.wellness.bulkGet(b.ids.wellness)).map(w => w.date))
     if (b.ids.measurements?.length) await db.measurements.bulkDelete(b.ids.measurements)
     if (b.ids.exercises?.length) {
       const used = new Set<string>()
@@ -157,6 +160,46 @@ export async function applyMfp(plan: MfpPlan, o: { fileName: string; weightUnit:
   }
   await db.transaction('rw', [db.entries, db.weights, db.measurements, db.cardio, db.imports], async () => {
     await db.entries.bulkAdd(entries); await db.weights.bulkAdd(weights); await db.measurements.bulkAdd(measurements); await db.cardio.bulkAdd(cardio)
+    await db.imports.add(batch)
+  })
+  return batch
+}
+
+// ── Apple Health (and anything synced into it, such as Fitbit via the Google Health app)
+
+export interface HealthPlan { activity: ActivityDay[]; wellness: WellnessCheckin[]; weights: HealthParse['weights']; cardio: HealthWorkout[]; dup: { activity: number; wellness: number; weights: number; cardio: number } }
+const ahKey = (w: HealthWorkout) => `ah:${w.startedAt.slice(0, 16)}|${w.type}`
+
+export async function planHealth(p: HealthParse, sinceDate?: string): Promise<HealthPlan> {
+  const keep = (d: string) => !sinceDate || d >= sinceDate
+  const days = Object.entries(p.days).filter(([d]) => keep(d))
+  const [act, well, ws, cardio] = await Promise.all([db.activity.toArray(), db.wellness.toArray(), db.weights.toArray(), db.cardio.toArray()])
+  const haveA = new Set(act.map(a => a.date)), haveW = new Set(well.map(w => w.date)), haveKg = new Set(ws.map(w => w.date))
+  const haveC = new Set(cardio.map(c => c.externalId?.replace(/^[^:]*:(?=ah:)/, '')).filter(Boolean))
+  const now = Date.now()
+  const actRows = days.filter(([, d]) => d.steps != null || d.activeKcal != null || d.distanceKm != null)
+  const wellRows = days.filter(([, d]) => d.sleepHours != null || d.restingHr != null || d.hrvMs != null)
+  const activity: ActivityDay[] = actRows.filter(([d]) => !haveA.has(d)).map(([date, d]) => ({ date, steps: d.steps, distanceKm: d.distanceKm, activeKcal: d.activeKcal, source: 'apple-health', updatedAt: now }))
+  const wellness: WellnessCheckin[] = wellRows.filter(([d]) => !haveW.has(d)).map(([date, d]) => ({ date, sleepHours: d.sleepHours, restingHr: d.restingHr, hrvMs: d.hrvMs, updatedAt: now }))
+  const weights = p.weights.filter(w => keep(w.date) && !haveKg.has(w.date))
+  const wk = p.workouts.filter(w => keep(w.date))
+  const cardioNew = wk.filter(w => !haveC.has(ahKey(w)))
+  return { activity, wellness, weights, cardio: cardioNew, dup: { activity: actRows.length - activity.length, wellness: wellRows.length - wellness.length, weights: p.weights.filter(w => keep(w.date)).length - weights.length, cardio: wk.length - cardioNew.length } }
+}
+
+export async function applyHealth(plan: HealthPlan, o: { fileName: string; include: { activity: boolean; wellness: boolean; weights: boolean; cardio: boolean } }): Promise<ImportBatch> {
+  const batchId = uid(), now = Date.now()
+  const activity = o.include.activity ? plan.activity.map(a => ({ ...a, importId: batchId })) : []
+  const wellness = o.include.wellness ? plan.wellness.map(w => ({ ...w, importId: batchId })) : []
+  const weights: WeightEntry[] = o.include.weights ? plan.weights.map(w => ({ id: uid(), date: w.date, at: Date.parse(w.at.replace(' ', 'T').replace(' ', '')) || now, kg: w.kg, note: 'Imported from Apple Health', importId: batchId })) : []
+  const cardio: CardioSession[] = o.include.cardio ? plan.cardio.map(w => ({ id: uid(), date: w.date, type: w.type, durationMin: w.durationMin, distanceKm: w.distanceKm, kcal: w.kcal, source: 'apple-health', externalId: `${batchId}:${ahKey(w)}`, notes: `${w.rawType} (${w.source})`, createdAt: now })) : []
+  const batch: ImportBatch = {
+    id: batchId, source: 'apple-health', at: now, fileName: o.fileName,
+    counts: { activityDays: activity.length, wellnessDays: wellness.length, weights: weights.length, cardio: cardio.length },
+    ids: { activity: activity.map(a => a.date), wellness: wellness.map(w => w.date), weights: weights.map(w => w.id), cardio: cardio.map(c => c.id) },
+  }
+  await db.transaction('rw', [db.activity, db.wellness, db.weights, db.cardio, db.imports], async () => {
+    await db.activity.bulkAdd(activity); await db.wellness.bulkAdd(wellness); await db.weights.bulkAdd(weights); await db.cardio.bulkAdd(cardio)
     await db.imports.add(batch)
   })
   return batch

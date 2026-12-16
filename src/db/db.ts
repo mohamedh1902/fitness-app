@@ -21,7 +21,7 @@ export interface ExerciseMedia {
   addedAt: number
 }
 /** One completed import (Strong, MyFitnessPal...): lets the user see and undo exactly what it added. */
-export interface ImportBatch { id: string; source: 'strong' | 'mfp'; at: number; fileName: string; counts: Record<string, number>; ids: Record<string, string[]> }
+export interface ImportBatch { id: string; source: 'strong' | 'mfp' | 'apple-health'; at: number; fileName: string; counts: Record<string, number>; ids: Record<string, string[]> }
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; text: string; at: number; tools?: string[] }
 
 export class FitDB extends Dexie {

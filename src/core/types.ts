@@ -188,6 +188,7 @@ export interface ActivityDay {
   activeKcal?: number
   source: 'manual' | 'apple-health' | 'health-connect' | 'mfp' | 'strong'
   updatedAt: number
+  importId?: string
 }
 
 export interface CardioSession {
@@ -218,6 +219,7 @@ export interface WellnessCheckin {
   cycleDay?: number
   notes?: string
   updatedAt: number
+  importId?: string
 }
 
 export type Equipment = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'band' | 'kettlebell' | 'smith' | 'ez-bar' | 'cardio' | 'other'

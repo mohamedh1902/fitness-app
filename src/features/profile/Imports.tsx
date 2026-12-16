@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, ChevronRight, Dumbbell, FileUp, Undo2, Utensils } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Dumbbell, FileUp, Heart, Undo2, Utensils } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db } from '../../db/db'
 import { parseStrong, matchExercise, type StrongParse } from '../../core/importers/strong'
 import { parseMfp, guessWeightUnit, type MfpParse } from '../../core/importers/mfp'
 import { applyMfp, applyStrong, mfpToKg, planMfp, strongDuplicates, undoImport, type ExerciseChoice, type MfpPlan, type MfpWeightUnit } from '../../db/importers'
-import { formatDay } from '../../core/dates'
-import { Confirm, Seg, Toggle, haptic } from '../../ui/kit'
+import { addDays, formatDay } from '../../core/dates'
+import { parseAppleHealth, type HealthParse } from '../../core/importers/appleHealth'
+import { applyHealth, planHealth, type HealthPlan } from '../../db/importers'
+import { Bar, Confirm, Seg, Toggle, haptic } from '../../ui/kit'
 
 function Head({ title, to = '/profile/data' }: { title: string; to?: string }) {
   const nav = useNavigate()
@@ -18,7 +20,7 @@ function Head({ title, to = '/profile/data' }: { title: string; to?: string }) {
 const fmtDate = (d: string) => formatDay(d, { day: 'numeric', month: 'short', year: 'numeric' })
 const range = (dates: string[]) => { if (!dates.length) return ''; const s = [...dates].sort(); return s[0] === s[s.length - 1] ? fmtDate(s[0]) : `${fmtDate(s[0])} to ${fmtDate(s[s.length - 1])}` }
 const pl = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const SOURCE = { strong: 'Strong', mfp: 'MyFitnessPal' } as const
+const SOURCE = { strong: 'Strong', mfp: 'MyFitnessPal', 'apple-health': 'Apple Health' } as const
 
 export default function Imports() {
   return (
@@ -26,6 +28,7 @@ export default function Imports() {
       <Route index element={<Hub />} />
       <Route path="strong" element={<StrongImport />} />
       <Route path="mfp" element={<MfpImport />} />
+      <Route path="apple-health" element={<HealthImport />} />
     </Routes>
   )
 }
@@ -39,6 +42,7 @@ function Hub() {
       <div className="list">
         <button className="li" onClick={() => nav('strong')}><span className="icon-badge"><Dumbbell size={18} /></span><span className="main"><span className="title">Strong</span><span className="meta">Workout history from Strong's CSV export</span></span><ChevronRight size={18} className="faint" /></button>
         <button className="li" onClick={() => nav('mfp')}><span className="icon-badge"><Utensils size={18} /></span><span className="main"><span className="title">MyFitnessPal</span><span className="meta">Food diary, weight, measurements and exercise</span></span><ChevronRight size={18} className="faint" /></button>
+        <button className="li" onClick={() => nav('apple-health')}><span className="icon-badge"><Heart size={18} /></span><span className="main"><span className="title">Apple Health (and Fitbit)</span><span className="meta">Steps, sleep, heart rate, weight and workouts from the Health app's export</span></span><ChevronRight size={18} className="faint" /></button>
       </div>
       <p className="tiny faint">Imports only add records. Nothing already in the app is changed, entries already here are skipped, and each import can be undone in full below.</p>
       <ImportHistory />
@@ -70,7 +74,7 @@ export function ImportHistory() {
   )
 }
 
-const LABEL: Record<string, string> = { workouts: 'workouts', sets: 'sets', newExercises: 'new exercises', foodEntries: 'diary entries', weights: 'weigh-ins', measurements: 'measurements', cardio: 'cardio sessions' }
+const LABEL: Record<string, string> = { activityDays: 'days of activity', wellnessDays: 'days of sleep and heart data', workouts: 'workouts', sets: 'sets', newExercises: 'new exercises', foodEntries: 'diary entries', weights: 'weigh-ins', measurements: 'measurements', cardio: 'cardio sessions' }
 
 function FilePick({ accept, multiple, onFiles, label }: { accept: string; multiple?: boolean; onFiles: (f: File[]) => void; label: string }) {
   return <label className="btn primary block"><FileUp size={18} /> {label}<input type="file" accept={accept} multiple={multiple} hidden data-testid="import-file" onChange={e => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onFiles(f) }} /></label>
@@ -261,3 +265,78 @@ function MfpImport() {
 }
 
 const KIND: Record<string, string> = { nutrition: 'daily meal totals', foods: 'foods logged', measurements: 'weight and measurements', exercise: 'exercise' }
+
+// ── Apple Health
+
+function HealthImport() {
+  const { toast, today } = useApp()
+  const nav = useNavigate()
+  const [name, setName] = useState<string>()
+  const [prog, setProg] = useState<number>()
+  const [p, setP] = useState<HealthParse>()
+  const [since, setSince] = useState<'all' | '365' | '90'>('365')
+  const [plan, setPlan] = useState<HealthPlan>()
+  const [inc, setInc] = useState({ activity: true, wellness: true, weights: true, cardio: true })
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState<Record<string, number>>()
+
+  const replan = async (parsed: HealthParse, s: typeof since) => setPlan(await planHealth(parsed, s === 'all' ? undefined : addDays(today, -Number(s))))
+  const load = async (f: File) => {
+    setName(f.name); setP(undefined); setPlan(undefined); setDone(undefined); setProg(0)
+    try { const parsed = await parseAppleHealth(f, setProg); setP(parsed); await replan(parsed, since) }
+    catch (e) { toast(`Couldn't read that file: ${(e as Error).message}`) }
+    finally { setProg(undefined) }
+  }
+
+  if (done) return (
+    <div className="page">
+      <Head title="Apple Health import" to="/profile/data/import" />
+      <div className="card"><h3>Import complete</h3>
+        <p>Added {[done.activityDays && pl(done.activityDays, 'day') + ' of steps and activity', done.wellnessDays && pl(done.wellnessDays, 'day') + ' of sleep and heart data', done.weights && pl(done.weights, 'weigh-in'), done.cardio && pl(done.cardio, 'workout')].filter(Boolean).join(', ') || 'nothing new'}.</p>
+        <p className="small muted">This is a one-off copy. To bring in newer data later, export again and import: anything already here is skipped. Undo it any time from Your data → Import.</p>
+        <div className="grid2"><button className="btn primary" onClick={() => nav('/progress')}>See progress</button><button className="btn" onClick={() => nav('/profile/data/import')}>Done</button></div>
+      </div>
+    </div>
+  )
+
+  const daysWith = (k: 'steps' | 'sleepHours' | 'restingHr') => p ? Object.values(p.days).filter(d => d[k] != null).length : 0
+  const n = plan ? (inc.activity ? plan.activity.length : 0) + (inc.wellness ? plan.wellness.length : 0) + (inc.weights ? plan.weights.length : 0) + (inc.cardio ? plan.cardio.length : 0) : 0
+  const skippedW = p ? Object.entries(p.skippedWorkouts) : []
+
+  return (
+    <div className="page">
+      <Head title="Apple Health import" to="/profile/data/import" />
+      {!p && prog == null && <div className="card">
+        <h3>Export from the Health app</h3>
+        <ol className="small" style={{ paddingLeft: 18, margin: '0 0 12px' }}>
+          <li>Open the <b>Health</b> app and tap your picture (top right).</li>
+          <li>Scroll down, tap <b>Export All Health Data</b>, then <b>Export</b>. It can take a few minutes.</li>
+          <li>Choose <b>Save to Files</b>, then pick <b>export.zip</b> here.</li>
+        </ol>
+        <FilePick accept=".zip,.xml,application/zip,text/xml,application/xml" onFiles={f => load(f[0])} label="Choose export.zip" />
+        <p className="tiny faint">Using a Fitbit? In the Google Health app go to Connections → Apps and services → Apple Health, so your Fitbit steps, sleep and heart rate reach Apple Health first. The file is read on this device only; a large export can take a minute.</p>
+      </div>}
+      {prog != null && <div className="card" role="status"><h3>Reading {name}…</h3><Bar value={prog} max={1} label="Progress" /><p className="tiny faint">{Math.round(prog * 100)}%. Keep this screen open.</p></div>}
+      {p && plan && <>
+        <div className="card">
+          <h3>What's in the export</h3>
+          <Seg label="Import from" value={since} onChange={v => { setSince(v); replan(p, v) }} options={[{ value: '90', label: '3 months' }, { value: '365', label: '1 year' }, { value: 'all', label: 'All' }]} />
+          {Object.values(p.days).some(d => d.steps != null || d.activeKcal != null) && <Toggle checked={inc.activity} onChange={v => setInc(s => ({ ...s, activity: v }))} label={`Steps and activity: ${pl(plan.activity.length, 'day')}`} hint={`${daysWith('steps')} days with steps in the whole file${plan.dup.activity ? ` · ${plan.dup.activity} days already logged here, skipped` : ''}`} />}
+          {Object.values(p.days).some(d => d.sleepHours != null || d.restingHr != null || d.hrvMs != null) && <Toggle checked={inc.wellness} onChange={v => setInc(s => ({ ...s, wellness: v }))} label={`Sleep and heart: ${pl(plan.wellness.length, 'day')}`} hint={`Sleep on ${daysWith('sleepHours')} days, resting heart rate on ${daysWith('restingHr')}${plan.dup.wellness ? ` · ${plan.dup.wellness} days already have a check-in, skipped` : ''}`} />}
+          {p.weights.length > 0 && <Toggle checked={inc.weights} onChange={v => setInc(s => ({ ...s, weights: v }))} label={`Weight: ${pl(plan.weights.length, 'weigh-in')}`} hint={plan.dup.weights ? `${plan.dup.weights} days already have a weigh-in, skipped` : 'First weigh-in of each day'} />}
+          {(p.workouts.length > 0 || skippedW.length > 0) && <Toggle checked={inc.cardio} onChange={v => setInc(s => ({ ...s, cardio: v }))} label={`Cardio workouts: ${plan.cardio.length}`} hint={skippedW.length ? `Strength and other sessions (${skippedW.map(([k, v]) => `${v} ${k.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}`).join(', ')}) aren't imported: Health doesn't store their sets.` : undefined} />}
+        </div>
+        <Issues items={p.issues} />
+        <div className="grid2">
+          <button className="btn" onClick={() => { setP(undefined); setPlan(undefined) }}>Choose another file</button>
+          <button className="btn primary" disabled={busy || !n} onClick={async () => {
+            setBusy(true)
+            try { const b = await applyHealth(plan, { fileName: name ?? 'export.zip', include: inc }); haptic('success'); setDone(b.counts) }
+            catch (e) { toast(`Import failed, nothing was saved: ${(e as Error).message}`) }
+            finally { setBusy(false) }
+          }}>Import {n} records</button>
+        </div>
+      </>}
+    </div>
+  )
+}
