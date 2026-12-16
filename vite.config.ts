@@ -53,9 +53,13 @@ export default defineConfig({
         // Food lookups are live data: always go to the network, never serve a stale cached answer.
         runtimeCaching: [
           { urlPattern: /openfoodfacts\.org/, handler: 'NetworkOnly' },
-          // Large static data fetched only when needed (the food database shards and the 3D body): kept after
-          // the first download, refreshed in the background when a new build changes them.
-          { urlPattern: /\/(fooddb|figure)\/[^?]+$/, handler: 'StaleWhileRevalidate', options: { cacheName: 'static-data', expiration: { maxEntries: 80 } } },
+          // The food database: the manifest names the current shards (network first, cached copy offline); the
+          // shards' file names carry a hash of their content, so a downloaded shard never needs fetching again
+          // (about 5 MB compressed in all). Two versions' worth are kept while a new one replaces the old.
+          { urlPattern: /\/fooddb\/manifest\.json$/, handler: 'NetworkFirst', options: { cacheName: 'fooddb-manifest', networkTimeoutSeconds: 4 } },
+          { urlPattern: /\/fooddb\/[^/?]+\.(tsv|json)$/, handler: 'CacheFirst', options: { cacheName: 'fooddb', expiration: { maxEntries: 16 } } },
+          // The 3D body: kept after the first download, refreshed in the background when a build changes it.
+          { urlPattern: /\/figure\/[^?]+$/, handler: 'StaleWhileRevalidate', options: { cacheName: 'static-data', expiration: { maxEntries: 80 } } },
         ],
       },
     }),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Barcode, ChefHat, Heart, HeartOff, History, Trash2, Loader2, PenLine, Plus, Search, Sparkles, Zap, BookOpen } from 'lucide-react'
 import { useApp } from '../../app/ctx'
@@ -7,7 +7,7 @@ import { logFood, logItems, quickAdd, recentFoods, toggleFavourite, upsertFood }
 import { SwipeRow } from '../../ui/SwipeRow'
 import { lookupBarcode, offContributeUrl, searchFoods, searchBudget, FoodLookupError, OFF_PAGE_SIZE } from '../../services/openFoodFacts'
 import { offQuery, parseFoodQuery, rankFoods, type ParsedQuery } from '../../core/foodSearch'
-import { loadFoodDb, searchFoodDb, sameFoodKey, type DbFood } from '../../data/foodDb'
+import { findBarcode, loadFoodDb, loadFullFoodDb, onFoodDbChange, searchFoodDb, sameFoodKey, type DbFood, type FoodIndex } from '../../data/foodDb'
 import { normaliseSalt, sum, validatePer100 } from '../../core/nutrition'
 import type { FoodItem, MealSlot, Nutrients, Serving } from '../../core/types'
 import { MEAL_SLOTS } from '../../core/types'
@@ -35,14 +35,19 @@ export function FoodRow({ f, onClick, sub }: { f: Pick<FoodItem, 'name' | 'brand
   )
 }
 
-/** The bundled database (generic and UK branded foods), loaded and indexed on first search. */
+/**
+ * The bundled database, loaded and indexed on first search: generic foods at once, UK branded products a
+ * moment later in the background. `version` changes as more foods become searchable, so results refresh.
+ */
 function useFoodDb(active: boolean) {
-  const [ix, setIx] = useState<Awaited<ReturnType<typeof loadFoodDb>> | null>(null)
+  const [ix, setIx] = useState<FoodIndex | null>(null)
+  const [version, setVersion] = useState(0)
   const [failed, setFailed] = useState(false)
-  useEffect(() => { if (active && !ix) loadFoodDb().then(setIx).catch(() => setFailed(true)) }, [active, ix])
-  return { ix, failed }
+  useEffect(() => { if (active && !ix) loadFoodDb().then(x => { setIx(x); setVersion(x.version) }).catch(() => setFailed(true)) }, [active, ix])
+  useEffect(() => onFoodDbChange(x => setVersion(x.version)), [])
+  return { ix, version, failed, complete: !!ix?.complete }
 }
-const FIRST_PAGE = 15, PAGE = 20
+const FIRST_PAGE = 25, PAGE = 25
 
 /** Online products re-ranked for the query: close matches only (a product far below the best one merely contains a word). */
 function rankRemote(p: ParsedQuery, items: FoodItem[]) {
@@ -74,23 +79,29 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
     // your own foods, recipes, favourites and foods you've used: favourites first among equals
     return rankFoods(parsed, all, f => ({ name: f.name, brand: f.brand, boost: (f.favourite ? 12 : 0) + (f.source === 'custom' || f.source === 'recipe' ? 6 : 0) })).slice(0, 12).map(x => x.item)
   }, [parsed], [])
-  const { ix, failed: dbFailed } = useFoodDb(!!parsed)
+  const [shown, setShown] = useState(FIRST_PAGE)
+  useEffect(() => setShown(FIRST_PAGE), [q])
+  const { ix, version: dbVersion, failed: dbFailed, complete: dbComplete } = useFoodDb(!!parsed)
   const localKeys = useMemo(() => new Set(local.map(sameFoodKey)), [local])
+  // typing stays smooth with a large database: results follow the text a moment later when busy
+  const dbQuery = useDeferredValue(parsed)
   // every bundled match, best first, without repeats of your own foods or of each other
-  const dbHits = useMemo(() => {
-    if (!ix || !parsed) return []
-    const seen = new Set(localKeys)
-    return searchFoodDb(ix, parsed).filter(h => { const k = sameFoodKey(h.food); if (seen.has(k)) return false; seen.add(k); return true }).map(h => h.food)
-  }, [ix, parsed, localKeys])
+  const { dbHits, dbTotal } = useMemo(() => {
+    if (!ix || !dbQuery) return { dbHits: [] as DbFood[], dbTotal: 0 }
+    // only as many as the list shows (plus a page), so a broad word stays quick to search
+    const res = searchFoodDb(ix, dbQuery, { limit: shown + PAGE + local.length })
+    const hits = res.filter(h => !localKeys.has(sameFoodKey(h.food))).map(h => h.food)
+    return { dbHits: hits, dbTotal: res.total - (res.length - hits.length) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ix, dbQuery, localKeys, dbVersion, shown])
   // nothing (or almost nothing) matched exactly: offer the closest foods instead of an empty list,
   // e.g. a brand's product that isn't in the database -> the generic equivalent
   const similar = useMemo(() => {
     if (!ix || !parsed || dbHits.length + local.length >= 5) return []
     const have = new Set([...localKeys, ...dbHits.map(sameFoodKey)])
-    return searchFoodDb(ix, parsed, { relaxed: true, min: 30 }).map(h => h.food).filter(f => !have.has(sameFoodKey(f))).slice(0, 10)
-  }, [ix, parsed, dbHits, local.length, localKeys])
-  const [shown, setShown] = useState(FIRST_PAGE)
-  useEffect(() => setShown(FIRST_PAGE), [q])
+    return searchFoodDb(ix, parsed, { relaxed: true, min: 30, limit: 40 }).map(h => h.food).filter(f => !have.has(sameFoodKey(f))).slice(0, 10)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ix, parsed, dbHits, local.length, localKeys, dbVersion])
   const recents = useLiveQuery(() => recentFoods(40), [], [])
   const favourites = useLiveQuery(() => db.foods.filter(f => !!f.favourite).toArray(), [], [])
   const mine = useLiveQuery(() => db.foods.where('source').equals('custom').toArray(), [], [])
@@ -119,8 +130,13 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
     setError(''); setLoading(true); setSearched(t)
     try {
       if (barcode) {
-        const f = await lookupBarcode(t, fetch, ctl.signal)
+        // online first (newest label); the UK products bundled with the app answer when offline or not found
+        let f: FoodItem | null = null, failure: unknown = null
+        try { f = (await lookupBarcode(t, fetch, ctl.signal)) ?? null } catch (e) { if ((e as Error).name === 'AbortError') throw e; failure = e }
+        if (!f) { const hit = findBarcode(await loadFullFoodDb(), t); if (hit) { const { db: _db, ...plain } = hit; f = plain } }
+        if (ctl.signal.aborted) return
         setRemote(f ? [f] : [])
+        if (!f && failure) throw failure
         if (!f) setError('No product with that barcode in Open Food Facts. You can create it from the label.')
       } else {
         let items = await searchFoods(full, fetch, ctl.signal)
@@ -199,11 +215,12 @@ export function AddFoodSheet({ date, meal: initialMeal, onClose, onPick, title, 
       {tab === 'search' && (!q.trim() ? <Empty icon={<Search size={28} />} title="Search foods and UK products" body="Type a food the way you'd say it (“chicken breast raw”, “100g cooked basmati rice”, “tesco greek yoghurt”) or a barcode number. Your foods come first, then UK reference foods, then branded products." /> : <>
         {local.length > 0 && <><div className="section-title">Your foods</div><div className="list">{local.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={f.source !== 'off' ? SOURCE_LABEL[f.source] : 'Open Food Facts'} />)}</div></>}
         {dbHits.length > 0 && <>
-          <div className="section-title row between"><span>Foods</span><span className="num">{dbHits.length.toLocaleString('en-GB')} {dbHits.length === 1 ? 'match' : 'matches'}</span></div>
+          <div className="section-title row between"><span>Foods</span><span className="num">{dbTotal.toLocaleString('en-GB')} {dbTotal === 1 ? 'match' : 'matches'}{!dbComplete && ' so far'}</span></div>
           <div className="list" data-testid="db-results">{dbHits.slice(0, shown).map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={(f as DbFood).db.srcLabel} />)}</div>
-          {dbHits.length > shown && <button className="btn ghost block sm" onClick={() => setShown(shown + PAGE)}>Show more results ({(dbHits.length - shown).toLocaleString('en-GB')} more)</button>}
+          {dbHits.length > shown && <button className="btn ghost block sm" onClick={() => setShown(shown + PAGE)}>Show more results ({(dbTotal - shown).toLocaleString('en-GB')} more)</button>}
         </>}
         {!ix && !dbFailed && <div className="list" aria-label="Loading foods">{[0, 1, 2].map(i => <div key={i} className="li"><span className="main"><span className="sk line" style={{ width: '70%' }} /><span className="sk line" style={{ width: '40%', marginTop: 6 }} /></span></div>)}</div>}
+        {ix && !dbComplete && <p className="tiny muted" role="status" style={{ margin: '4px' }}><Loader2 size={12} className="spin" /> Adding UK branded products…</p>}
         {dbFailed && <p className="note">The food database didn't load. Your own foods and online products still work; reopen this screen to try again.</p>}
         {ix && similar.length > 0 && <><div className="section-title">Similar foods</div><p className="tiny muted" style={{ margin: '-6px 4px 0' }}>No exact match{parsed?.brand.length ? ` for ${parsed.brand.join(' ')}` : ''}, so here are the closest foods.</p>
           <div className="list" data-testid="similar-results">{similar.map(f => <FoodRow key={f.id} f={f} onClick={() => setDetail(f)} sub={(f as DbFood).db.srcLabel} />)}</div></>}
