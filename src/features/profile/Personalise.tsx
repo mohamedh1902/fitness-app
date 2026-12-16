@@ -183,7 +183,7 @@ function Nav() {
       <Head title="Navigation and shortcuts" />
       <Field label="Open the app on"><select className="input" value={n.startPage} onChange={e => set({ startPage: e.target.value as TabId })}>{(Object.keys(TAB_LABEL) as TabId[]).map(t => <option key={t} value={t}>{TAB_LABEL[t]}</option>)}</select></Field>
       <Section title="Side menu" note="Open the menu with the button at the top left of each main page. On wide screens it stays docked at the side.">
-        <Toggle checked={n.edgeSwipe !== false} onChange={v => set({ edgeSwipe: v })} label="Swipe in from the left edge to open the menu" />
+        <Toggle checked={n.edgeSwipe !== false} onChange={v => set({ edgeSwipe: v })} label="Swipe right to open the menu" hint="Anywhere on the screen. Swipe rows, sliders and charts keep their own swipes." />
       </Section>
       <Section title="Going Home" note="From any page: tap Home at the top of the menu, press and hold the + button, swipe in from the right edge, or press Alt+H (Option+H) on a keyboard.">
         <Toggle checked={n.homeHold !== false} onChange={v => set({ homeHold: v })} label="Press and hold + to go Home" />

@@ -151,8 +151,8 @@ export function Home() {
       <div className="card" key="workout">
         <div className="cardhead"><span className="label"><Dumbbell size={16} /> Training</span><button className="btn sm" onClick={() => nav('/workout')}>Plan</button></div>
         {done.length ? <p><b>Done:</b> {done.map(s => s.name).join(', ')}</p>
-          : tpl ? <div className="row between"><div><div className="tiny muted">Scheduled</div><h3>{tpl.name}</h3><span className="small muted">{tpl.exercises.length} exercises</span></div><button className="btn primary" onClick={async () => { await startWorkout(tpl, today); haptic('medium'); nav('/live') }}>Start</button></div>
-          : <div className="row between"><span className="muted small">{programme ? 'Rest day in your programme.' : 'No programme scheduled.'}</span><button className="btn" onClick={async () => { await startWorkout(undefined, today); haptic('medium'); nav('/live') }}>Quick start</button></div>}
+          : tpl ? <div className="row between"><div><div className="tiny muted">Scheduled</div><h3>{tpl.name}</h3><span className="small muted">{tpl.exercises.length} exercises</span></div><button className="btn primary" data-haptic onClick={async () => { haptic('medium'); await startWorkout(tpl, today); nav('/live') }}>Start</button></div>
+          : <div className="row between"><span className="muted small">{programme ? 'Rest day in your programme.' : 'No programme scheduled.'}</span><button className="btn" data-haptic onClick={async () => { haptic('medium'); await startWorkout(undefined, today); nav('/live') }}>Quick start</button></div>}
       </div>
     ),
     activity: (

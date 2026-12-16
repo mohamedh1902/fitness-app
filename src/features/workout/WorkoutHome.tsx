@@ -56,7 +56,8 @@ export default function WorkoutHome() {
 
   const go = async (t?: WorkoutTemplate) => {
     const wt = t && programme && scheduledOn(programme, today) === t.id ? weekTargetFor(programme, today) : undefined
-    await startWorkout(t, today, wt); haptic('medium'); nav('/live')
+    haptic('medium') // at the tap, before any waiting, so it fires on every device
+    await startWorkout(t, today, wt); nav('/live')
   }
   const toggleCollapse = (id: SectionId) => { haptic('light'); setLayout({ ...layout, collapsed: layout.collapsed.includes(id) ? layout.collapsed.filter(x => x !== id) : [...layout.collapsed, id] }) }
 
@@ -82,7 +83,7 @@ export default function WorkoutHome() {
             <span className="row wrap" style={{ gap: 4 }}>{routineMuscles(t, lib).map(m => <span key={m} className="tag">{MUSCLE_LABEL[m as keyof typeof MUSCLE_LABEL]}</span>)}</span>
           </button>
           <button className="iconbtn" aria-label={`More actions for ${t.name}`} onClick={() => setMenu(t)}><MoreHorizontal size={18} /></button>
-          <button className="iconbtn filled" aria-label={`Start ${t.name}`} onClick={() => go(t)}><Play size={18} /></button>
+          <button className="iconbtn filled" data-haptic aria-label={`Start ${t.name}`} onClick={() => go(t)}><Play size={18} /></button>
         </div></SwipeRow>))}</div>
         : <Empty icon={<Dumbbell size={28} />} title="No workouts yet" body="Create one, use a template, or finish a workout and save it." action={<StarterTemplates />} />}
     </>,
@@ -169,7 +170,7 @@ function DayPanel({ day, today, done, scheduled, programme, onStart }: { day: Da
       <div className="tiny muted">{day === today ? 'Today' : formatDay(day, { weekday: 'long', day: 'numeric', month: 'short' })}{wt ? ` · week ${wt.week}${wt.note ? ` (${wt.note})` : ''}` : ''}</div>
       {done.map(s => { const st = sessionStats(s, lib); return <button key={s.id} className="li" onClick={() => nav(`/workout/session/${s.id}`)}><Check size={18} color="var(--good)" /><span className="main"><span className="title">{s.name}</span><span className="meta">{st.sets} sets · {st.durationMin ?? '?'} min · {Math.round(st.volume).toLocaleString('en-GB')} kg</span></span><ChevronRight size={16} className="faint" /></button> })}
       {scheduled && !done.length && <>
-        <div className="row between"><div><h3>{scheduled.name}</h3><span className="small muted">{scheduled.exercises.length} exercises · about {estMinutes(scheduled)} min{wt ? ` · aim for ${wt.rir} reps in reserve` : ''}</span></div>{day >= today && <button className="btn primary" onClick={() => onStart(scheduled)}><Play size={18} /> {day === today ? 'Start' : 'Start now'}</button>}</div>
+        <div className="row between"><div><h3>{scheduled.name}</h3><span className="small muted">{scheduled.exercises.length} exercises · about {estMinutes(scheduled)} min{wt ? ` · aim for ${wt.rir} reps in reserve` : ''}</span></div>{day >= today && <button className="btn primary" data-haptic onClick={() => onStart(scheduled)}><Play size={18} /> {day === today ? 'Start' : 'Start now'}</button>}</div>
         <div className="ex-strip">{scheduled.exercises.slice(0, 8).map(e => { const ex = lib.get(e.exerciseId); return ex ? <button key={e.key} className="ex-chip" onClick={() => nav(`/workout/exercise/${ex.id}`)}><ExerciseThumb ex={ex} /><span className="tiny clamp2">{ex.name}</span><span className="tiny muted">{e.sets.filter(s => s.type !== 'warmup').length} × {e.sets[0]?.repMin}–{e.sets[0]?.repMax}</span></button> : null })}</div>
         {day < today && <p className="tiny muted">Missed. Programmes don't shift automatically; you can train it today from Workouts.</p>}
       </>}

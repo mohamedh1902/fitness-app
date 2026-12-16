@@ -2,7 +2,7 @@ import { dueReminders, firedToday, gatherReminderData, markFired, notify } from 
 import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from 'react'
 import { lazyPreload } from './app/lazy'
 import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { MenuButton, SideMenu, useEdgeSwipe, useHold, useHomeSwipe } from './app/SideMenu'
+import { MenuButton, SideMenu, useHold, useHomeSwipe, useMenuSwipe } from './app/SideMenu'
 import { AuthScreen, DeviceConflict, useAuth } from './features/auth/AuthScreen'
 import { signOut } from './services/auth'
 import { ErrorBoundary } from './app/ErrorBoundary'
@@ -79,7 +79,7 @@ function RestBar() {
           <button onClick={() => adjustRest(-15)} aria-label="Remove 15 seconds">−15</button>
           <button onClick={() => adjustRest(15)} aria-label="Add 15 seconds">+15</button>
           <button onClick={pauseRest} aria-label={rest.paused ? 'Resume rest timer' : 'Pause rest timer'}>{rest.paused ? <Play size={16} /> : <Pause size={16} />}</button>
-          <button onClick={stopRest} aria-label="Skip rest"><X size={16} /></button>
+          <button onClick={() => { haptic('light'); stopRest() }} data-haptic aria-label="Skip rest"><X size={16} /></button>
         </div>
       </div>
       <Bar value={left} max={rest.total} color="var(--bg)" label="Rest remaining" />
@@ -213,7 +213,7 @@ function Shell() {
   const closeMenu = useCallback(() => setMenu(false), [])
   const openMenu = useCallback(() => setMenu(true), [])
   const desktop = useMedia('(min-width: 1024px)')
-  useEdgeSwipe(openMenu, !desktop && profile.onboarded && prefs.navigation.edgeSwipe !== false)
+  useMenuSwipe(openMenu, closeMenu, !desktop && profile.onboarded && prefs.navigation.edgeSwipe !== false)
   useEffect(() => { const o = () => setMenu(true); window.addEventListener('open-menu', o); return () => window.removeEventListener('open-menu', o) }, [])
   const [search, setSearch] = useState(false)
   useEffect(() => { const o = () => setSearch(true); window.addEventListener('open-search', o); return () => window.removeEventListener('open-search', o) }, [])

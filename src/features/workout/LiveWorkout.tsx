@@ -105,7 +105,7 @@ function Session({ initial }: { initial: WorkoutSession }) {
   const complete = (ei: number, si: number) => {
     const e = s.exercises[ei]
     const st = e.sets[si]
-    if (st.done) { setSet(ei, si, { done: false, completedAt: undefined }, `untick set ${si + 1}`); return }
+    if (st.done) { haptic('light'); setSet(ei, si, { done: false, completedAt: undefined }, `untick set ${si + 1}`); return }
     if (paused) togglePause()
     const sug = suggestions[ei]?.[si]
     const prev = prevFor(lastPerformance(e.exerciseId, history, s.startedAt)?.sets, e.sets, si)
@@ -169,9 +169,9 @@ function Session({ initial }: { initial: WorkoutSession }) {
           <input className="input" aria-label="Workout name" value={s.name} onChange={e => update(x => ({ ...x, name: e.target.value }))} style={{ fontWeight: 700, fontSize: 18, border: 0, background: 'transparent', padding: 0, minHeight: 32 }} />
           <span className="small muted num" aria-live="off">{editing ? `Editing ${s.date}` : <>{paused ? 'Paused · ' : ''}<span aria-label="Workout duration">{clock}</span></>} · {Math.round(st.volume).toLocaleString('en-GB')} kg · {st.sets} sets</span>
         </div>
-        {undo.length > 0 && <button className="iconbtn" aria-label={`Undo last action: ${undo[undo.length - 1].label}`} onClick={undoLast}><Undo2 size={20} /></button>}
-        {!editing && <button className="iconbtn" aria-label={paused ? 'Resume workout' : 'Pause workout'} onClick={togglePause}>{paused ? <Play size={20} /> : <Pause size={20} />}</button>}
-        <button className="btn primary" onClick={() => (incomplete && !editing ? setFinishing(true) : finish())}>{editing ? 'Save' : 'Finish'}</button>
+        {undo.length > 0 && <button className="iconbtn" data-haptic aria-label={`Undo last action: ${undo[undo.length - 1].label}`} onClick={undoLast}><Undo2 size={20} /></button>}
+        {!editing && <button className="iconbtn" data-haptic aria-label={paused ? 'Resume workout' : 'Pause workout'} onClick={togglePause}>{paused ? <Play size={20} /> : <Pause size={20} />}</button>}
+        <button className="btn primary" data-haptic onClick={() => { haptic('medium'); if (incomplete && !editing) setFinishing(true); else void finish() }}>{editing ? 'Save' : 'Finish'}</button>
       </header>
       {paused && <button className="note" style={{ textAlign: 'left' }} onClick={togglePause}>Workout paused. The timer is stopped; tap to resume (ticking a set also resumes).</button>}
       {lowReadiness && !editing && <p className="note warn">Your check-in suggests low recovery today, so suggestions hold weights steady rather than progress.</p>}

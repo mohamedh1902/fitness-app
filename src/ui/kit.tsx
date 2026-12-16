@@ -107,7 +107,7 @@ export function Confirm({ title, body, confirm = 'Delete', onConfirm, onClose, d
       {body && <p className="muted">{body}</p>}
       <div className="grid2">
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className={`btn ${danger ? 'danger' : 'primary'}`} style={danger ? { background: 'color-mix(in srgb, var(--bad) 14%, var(--card))' } : undefined} onClick={() => { onConfirm(); onClose() }}>{confirm}</button>
+        <button className={`btn ${danger ? 'danger' : 'primary'}`} data-haptic={danger ? undefined : ''} style={danger ? { background: 'color-mix(in srgb, var(--bad) 14%, var(--card))' } : undefined} onClick={() => { onConfirm(); onClose() }}>{confirm}</button>
       </div>
     </Sheet>
   )
