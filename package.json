@@ -10,10 +10,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "bash tests/e2e/run-all.sh",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "ios": "tsc -b && vite build && cap sync ios && cap open ios",
+    "ios:sync": "tsc -b && vite build && cap sync ios"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
+    "@capacitor/core": "^9.2.0",
+    "@capgo/capacitor-health": "^9.0.1",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "dexie": "^4.4.7",
@@ -25,6 +29,8 @@
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",

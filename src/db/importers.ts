@@ -4,6 +4,7 @@ import { db, uid, type ImportBatch } from './db'
 import type { Equipment, Exercise, SessionExercise, WorkoutSession } from '../core/types'
 import type { StrongParse } from '../core/importers/strong'
 import { lbToKg } from '../core/units'
+import { minuteKey } from '../services/healthShared'
 import type { ActivityDay, CardioSession, FoodEntry, Measurement, WeightEntry, WellnessCheckin } from '../core/types'
 import type { HealthParse, HealthWorkout } from '../core/importers/appleHealth'
 import type { MfpParse, MfpFood, MfpExercise } from '../core/importers/mfp'
@@ -168,7 +169,7 @@ export async function applyMfp(plan: MfpPlan, o: { fileName: string; weightUnit:
 // ── Apple Health (and anything synced into it, such as Fitbit via the Google Health app)
 
 export interface HealthPlan { activity: ActivityDay[]; wellness: WellnessCheckin[]; weights: HealthParse['weights']; cardio: HealthWorkout[]; dup: { activity: number; wellness: number; weights: number; cardio: number } }
-const ahKey = (w: HealthWorkout) => `ah:${w.startedAt.slice(0, 16)}|${w.type}`
+const ahKey = (w: HealthWorkout) => { const ms = Date.parse(w.startedAt.replace(' ', 'T').replace(' ', '')); return `ah:${Number.isFinite(ms) ? minuteKey(ms) : w.startedAt.slice(0, 16)}|${w.type}` }
 
 export async function planHealth(p: HealthParse, sinceDate?: string): Promise<HealthPlan> {
   const keep = (d: string) => !sinceDate || d >= sinceDate

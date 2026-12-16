@@ -144,11 +144,31 @@ function useReminders() {
   }, [settings.notifications.enabled, toast, nav])
 }
 
+/** iPhone app build: refresh Apple Health data on launch and whenever the app comes back to the front. */
+function useHealthAutoSync() {
+  const { settings, profile } = useApp()
+  const on = settings.integrations.appleHealth === 'connected'
+  useEffect(() => {
+    if (!on) return
+    let last = 0
+    const run = async () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 5 * 60_000) return
+      last = Date.now()
+      const m = await import('./services/healthSync')
+      if (m.isNativeIOS()) await m.syncHealth(profile.timeZone).catch(() => {})
+    }
+    void run()
+    document.addEventListener('visibilitychange', run)
+    return () => document.removeEventListener('visibilitychange', run)
+  }, [on, profile.timeZone])
+}
+
 function Shell() {
   const { profile, prefs } = useApp()
   const [chat, setChat] = useState<'closed' | 'open' | 'min'>('closed')
   const fabHidden = useHideOnScroll()
   useReminders()
+  useHealthAutoSync()
   useEffect(() => { const o = () => setChat('open'); window.addEventListener('open-coach', o); return () => window.removeEventListener('open-coach', o) }, [])
   const [quick, setQuick] = useState(false)
   const [search, setSearch] = useState(false)
