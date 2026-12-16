@@ -1,7 +1,7 @@
 import { addDays, dateKey, type DateKey } from '../core/dates'
 import { defaultMacroSettings } from '../core/energy'
 import { recipeNutrition, roundNutrients, scale, sum } from '../core/nutrition'
-import type {
+import type { WeekTarget,
   AppSettings, FoodEntry, FoodItem, MealSlot, MealTemplate, MealTemplateItem, Nutrients, Profile, Recipe, Serving,
   WorkoutSession, WorkoutTemplate, SessionExercise, LoggedSet,
 } from '../core/types'
@@ -9,6 +9,7 @@ import { DEFAULT_DASHBOARD } from '../core/types'
 import { UK_UNITS } from '../core/units'
 import { db, uid, type UndoRecord } from './db'
 import { ALL_EXERCISES as EXERCISES } from '../data/library'
+import { applyWeekTarget, warmupRamp } from '../core/periodisation'
 
 export function defaultProfile(): Profile {
   const now = Date.now()
@@ -271,17 +272,22 @@ export async function deleteWeight(id: string) {
 }
 
 // ---------- workouts ----------
-export async function startWorkout(template?: WorkoutTemplate, date = today()): Promise<WorkoutSession> {
+export async function startWorkout(template?: WorkoutTemplate, date = today(), week?: WeekTarget): Promise<WorkoutSession> {
   const active = await db.sessions.where('status').equals('active').first()
   if (active) return active
   const now = Date.now()
   const lastBw = (await db.weights.orderBy('at').last())?.kg
+  const exs = applyWeekTarget(template?.exercises ?? [], week)
   const s: WorkoutSession = {
     id: uid(), templateId: template?.id, name: template?.name ?? 'Workout', date, startedAt: now, status: 'active', updatedAt: now, bodyweightKg: lastBw,
-    exercises: (template?.exercises ?? []).map(te => ({
-      key: uid(), exerciseId: te.exerciseId, restSec: te.restSec, notes: te.notes, group: te.group,
-      sets: te.sets.map(ts => ({ id: uid(), type: ts.type, kg: ts.targetKg ?? 0, reps: 0, done: false, target: { repMin: ts.repMin, repMax: ts.repMax, kg: ts.targetKg } })),
-    })),
+    exercises: exs.map(te => {
+      const first = te.sets.find(x => x.type === 'working')
+      const ramp = te.warmupSets && !te.sets.some(x => x.type === 'warmup') ? warmupRamp(te.warmupSets, first?.targetKg, first?.repMin ?? 8) : []
+      return {
+        key: uid(), exerciseId: te.exerciseId, restSec: te.restSec, notes: te.notes, group: te.group, groupKind: te.groupKind, progression: te.progression,
+        sets: [...ramp, ...te.sets].map(ts => ({ id: uid(), type: ts.type, kg: ts.targetKg ?? 0, reps: 0, done: false, target: { repMin: ts.repMin, repMax: ts.repMax, kg: ts.targetKg, rir: ts.targetRir, rpe: ts.targetRpe } })),
+      }
+    }),
   }
   await db.sessions.put(s)
   return s

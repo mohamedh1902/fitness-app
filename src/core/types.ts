@@ -253,9 +253,15 @@ export interface Exercise {
   description?: string
 }
 
-export type SetType = 'warmup' | 'working' | 'drop' | 'failure'
+export type SetType = 'warmup' | 'working' | 'drop' | 'failure' | 'myo'
 
-export interface TemplateSet { type: SetType; repMin: number; repMax: number; targetKg?: number; targetRir?: number }
+export interface TemplateSet { type: SetType; repMin: number; repMax: number; targetKg?: number; targetRir?: number; targetRpe?: number }
+
+/** How the app suggests the next load for an exercise. */
+export type Progression = 'double' | 'linear' | 'rir' | 'none'
+export type Periodisation = 'static' | 'linear' | 'reverse' | 'undulating' | 'custom'
+/** One week of a programme block: effort target, set change and load change against the routine as written. */
+export interface WeekTarget { rir: number; setsDelta: number; loadPct: number; deload?: boolean; note?: string }
 
 export interface TemplateExercise {
   key: string
@@ -264,6 +270,9 @@ export interface TemplateExercise {
   restSec: number
   notes?: string
   group?: string // same group label = superset/circuit
+  groupKind?: 'superset' | 'circuit'
+  progression?: Progression
+  warmupSets?: number // ramp-up sets added before the first working set when the workout starts
 }
 
 export interface WorkoutTemplate {
@@ -287,6 +296,14 @@ export interface Programme {
   paused?: boolean // paused programmes schedule nothing until resumed
   pausedOn?: DateKey
   pausedDays?: number // total days spent paused (pushes the end date back)
+  description?: string
+  icon?: string
+  colour?: string
+  archived?: boolean
+  /** training days in cycle order (template ids); schedule maps them onto weekdays */
+  days?: string[]
+  periodisation?: Periodisation
+  weekTargets?: WeekTarget[]
 }
 
 export interface LoggedSet {
@@ -298,7 +315,7 @@ export interface LoggedSet {
   rir?: number
   done: boolean
   completedAt?: number
-  target?: { repMin: number; repMax: number; kg?: number }
+  target?: { repMin: number; repMax: number; kg?: number; rir?: number; rpe?: number }
 }
 
 export interface SessionExercise {
@@ -308,6 +325,8 @@ export interface SessionExercise {
   restSec: number
   notes?: string
   group?: string
+  groupKind?: 'superset' | 'circuit'
+  progression?: Progression
   skipped?: boolean
 }
 

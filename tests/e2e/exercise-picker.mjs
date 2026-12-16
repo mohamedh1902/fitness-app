@@ -4,7 +4,7 @@ await onboard(page)
 const sheet = () => page.locator('[role=dialog]').last()
 await step('library lists 250+ exercises with no blank thumbnails', async () => {
   await page.goto(URL + '#/workout/library')
-  await expectText(page.locator('.pagehead'), /\d{3} exercises/, 'count')
+  await page.getByText(/\d{3} exercises/).waitFor()
   const n = Number((await page.locator('.pagehead .tiny').innerText()).match(/\d+/)[0])
   if (n < 250) throw new Error('only ' + n)
   const blank = await page.locator('.excard .figure-thumb:empty').count()

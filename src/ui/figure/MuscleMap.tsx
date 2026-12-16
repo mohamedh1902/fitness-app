@@ -62,3 +62,18 @@ export function MuscleMap({ primary, secondary, size = 120 }: { primary: Muscle[
   )
   return <div className="mm" role="img" aria-label={`Works ${primary.join(', ')}${secondary.length ? `; also ${secondary.join(', ')}` : ''}`}>{view(FRONT, 'Front')}{view(BACK, 'Back')}</div>
 }
+
+/** Front and back map shaded by a value per muscle (e.g. weekly sets). Tapping a muscle selects it. */
+export function MuscleHeatMap({ values, target = 10, selected, onSelect, size = 300, label }: { values: Map<Muscle, number>; target?: number; selected?: Muscle; onSelect: (m: Muscle) => void; size?: number; label: string }) {
+  const level = (m: Muscle) => { const v = values.get(m) ?? 0; return v <= 0 ? 0 : Math.min(1, 0.2 + 0.8 * v / target) }
+  const view = (shapes: Shape[], cap: string) => (
+    <figure className="mm-view">
+      <svg viewBox="12 6 96 226" width={size / 2} height={size * 1.18} aria-hidden>
+        <Silhouette />
+        {shapes.map((s, i) => <path key={i} d={s.d} className={'mm-heat' + (selected === s.m ? ' sel' : '')} style={{ fillOpacity: Math.max(0.08, level(s.m)) }} onClick={() => onSelect(s.m)} />)}
+      </svg>
+      <figcaption className="tiny muted">{cap}</figcaption>
+    </figure>
+  )
+  return <div className="mm heat" role="img" aria-label={label}>{view(FRONT, 'Front')}{view(BACK, 'Back')}</div>
+}

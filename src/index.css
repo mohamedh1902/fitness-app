@@ -386,3 +386,43 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .seltray .chips { max-height: 76px; overflow-y: auto; flex-wrap: wrap; display: flex; gap: 6px; }
 .figure-thumb svg { display: block; }
 .eyebrow { font-size: calc(12px * var(--fs, 1)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); }
+.mm.heat { justify-content: center; }
+.mm-heat { fill: var(--accent); cursor: pointer; stroke: transparent; stroke-width: 1.5; transition: fill-opacity calc(.3s * var(--t)); }
+.mm-heat.sel { stroke: var(--ink); }
+.splitbar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; margin: 8px 0; }
+
+/* workouts home */
+.hsec { display: grid; gap: 10px; }
+.hsec-head { display: flex; align-items: center; justify-content: space-between; background: none; border: 0; padding: 4px 0; color: inherit; text-align: left; }
+.hsec-head h2 { margin: 0; }
+.hsec-body { display: grid; gap: 10px; animation: fadein calc(.2s * var(--t)); }
+.chev { transition: transform calc(.2s * var(--t)); color: var(--ink3); flex: none; }
+.chev.closed { transform: rotate(-90deg); }
+@keyframes fadein { from { opacity: 0; transform: translateY(-4px); } }
+.weekcal { display: grid; gap: 10px; }
+.weekcal-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.wday { display: grid; justify-items: center; gap: 2px; padding: 6px 0 8px; border-radius: 12px; border: 1.5px solid transparent; background: none; color: inherit; }
+.wday .num { font-weight: 700; font-size: calc(16px * var(--fs, 1)); }
+.wday .dot { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; }
+.wday.done .dot { background: var(--good); color: #fff; }
+.wday.planned .dot { border: 2px solid var(--accent); }
+.wday.missed .dot { border: 2px dashed var(--ink3); }
+.wday.rest .dot::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--line2); }
+.wday.today .num { color: var(--accent); }
+.wday[aria-selected=true] { background: var(--accent-soft); border-color: var(--accent); }
+.daypanel { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.routine { display: flex; align-items: center; gap: 4px; padding: 12px 8px 12px 14px; }
+.routine-main { flex: 1; min-width: 0; display: grid; gap: 4px; background: none; border: 0; padding: 0; text-align: left; color: inherit; }
+.routine-main .title { font-weight: 650; }
+.routine-main .meta { font-size: calc(13px * var(--fs, 1)); color: var(--ink2); }
+.resume { border: 1.5px solid var(--accent); }
+.swatch { width: 38px; height: 38px; border-radius: 12px; border: 2px solid var(--line2); background: var(--card); display: grid; place-items: center; }
+.swatch[aria-checked=true] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--bg) inset; }
+.weektable { width: 100%; border-collapse: collapse; font-size: calc(14px * var(--fs, 1)); }
+.weektable th { text-align: left; font-weight: 600; color: var(--ink2); font-size: calc(12px * var(--fs, 1)); padding: 4px; }
+.weektable td { padding: 3px 4px; }
+.weektable .input { min-width: 64px; }
+.rb-ex { padding: 10px 10px 10px 4px; background: var(--card); }
+.rb-row { display: grid; grid-template-columns: 92px minmax(96px, 1.4fr) minmax(60px, 1fr) 54px 58px 36px; gap: 4px; align-items: center; }
+.settable.rb { overflow-x: auto; display: grid; gap: 4px; }
+.li.danger, .btn.sm.danger { color: var(--bad, #dc2626); }

@@ -13,8 +13,8 @@ import { fmtLoad, loadUnitLabel, toKgFromLoad } from '../../core/units'
 import { Confirm, Empty, Field, NumInput, Sheet, haptic } from '../../ui/kit'
 import { ExerciseThumb, ExercisePicker } from './ExercisePicker'
 
-const TYPE_LABEL: Record<SetType, string> = { warmup: 'W', working: '', drop: 'D', failure: 'F' }
-const TYPE_ORDER: SetType[] = ['working', 'warmup', 'drop', 'failure']
+const TYPE_LABEL: Record<SetType, string> = { warmup: 'W', working: '', drop: 'D', failure: 'F', myo: 'M' }
+const TYPE_ORDER: SetType[] = ['working', 'warmup', 'drop', 'failure', 'myo']
 
 /** Live logging, and editing of completed workouts (route /workout/session/:id/edit). */
 export default function LiveWorkout() {
