@@ -489,3 +489,9 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .greet { font-size: calc(22px * var(--fs, 1)); }
 .pagehead .iconbtn { width: 40px; }
 .greet small { display: block; font-size: calc(13px * var(--fs, 1)); font-weight: 550; color: var(--ink2); letter-spacing: 0; margin-top: 2px; }
+
+/* iPhone tap haptics: an invisible native switch over the button takes the tap (see services/haptics.ts).
+   It must keep its native appearance, so only opacity is changed. */
+:where(.hap-host) { position: relative; }
+.hapsw { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; z-index: 2; cursor: inherit; border-radius: inherit; }
+button:disabled > .hapsw { pointer-events: none; }

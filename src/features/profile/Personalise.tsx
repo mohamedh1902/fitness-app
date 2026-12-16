@@ -145,8 +145,8 @@ function Appearance() {
         <Seg value={a.haptics} onChange={v => set({ haptics: v })} label="Haptic strength" options={[{ value: 'off', label: 'Off' }, { value: 'light', label: 'Light' }, { value: 'normal', label: 'Normal' }, { value: 'strong', label: 'Strong' }]} />
         <div className="row">
           <span className={`tag ${hap.support === 'none' ? 'warn' : 'accent'}`}>{{ native: 'Native haptics', vibration: 'Vibration supported', 'ios-switch': 'iPhone tap haptic', none: 'Not available here' }[hap.support]}</span>
-          <button className="btn sm" disabled={hap.support === 'none' || a.haptics === 'off'} onClick={() => haptic('success')}>Test</button>
-          <button className="btn sm" disabled={hap.support === 'none' || a.haptics === 'off'} onClick={() => haptic('selection')}>Test light</button>
+          <button className="btn sm" data-haptic disabled={hap.support === 'none' || a.haptics === 'off'} onClick={() => haptic('success')}>Test</button>
+          {hap.support !== 'ios-switch' && <button className="btn sm" data-haptic disabled={hap.support === 'none' || a.haptics === 'off'} onClick={() => haptic('selection')}>Test light</button>}
         </div>
       </Section>
       <ResetPrefs />

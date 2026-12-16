@@ -16,7 +16,7 @@ import { Home } from './features/Home'
 import { Bar, Loading, PageSkeleton, haptic } from './ui/kit'
 import { RouteTransition, usePreload } from './app/nav'
 import { themeVars, type TabId } from './core/prefs'
-import { setHapticLevel } from './services/haptics'
+import { installIosTapHaptics, setHapticLevel } from './services/haptics'
 
 const Food = lazyPreload(() => import('./features/food/Food'))
 const Workout = lazyPreload(() => import('./features/workout/Workout'))
@@ -49,6 +49,7 @@ function Appearance() {
     r.dataset.cards = a.cardStyle
     r.dataset.motion = a.motion
     setHapticLevel(a.haptics)
+    installIosTapHaptics(a.haptics !== 'off', localStorage.getItem('haptics-test-ios') === '1')
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(r).getPropertyValue('--bg').trim() || '#111827')
   }, [a, systemDark])
   return null
@@ -167,12 +168,29 @@ function useHealthAutoSync() {
   }, [on, profile.timeZone])
 }
 
+/** A pulse and a note the moment today's protein target is reached (once per day, not on load). */
+function useTargetCelebrations() {
+  const { today, targets, toast } = useApp()
+  const entries = useLiveQuery(() => db.entries.where('date').equals(today).toArray(), [today])
+  const prev = useRef<{ day: string; protein: number } | null>(null)
+  useEffect(() => {
+    if (!entries) return
+    const protein = entries.reduce((a, e) => a + (e.nutrients.protein ?? 0), 0)
+    const target = targets.macros.protein
+    const p = prev.current
+    prev.current = { day: today, protein }
+    if (!p || p.day !== today || !target) return
+    if (p.protein < target && protein >= target) { haptic('success'); toast(`Protein target reached: ${Math.round(protein)} g of ${target} g`) }
+  }, [entries, today, targets.macros.protein, toast])
+}
+
 function Shell() {
   const { profile, prefs } = useApp()
   const [chat, setChat] = useState<'closed' | 'open' | 'min'>('closed')
   const fabHidden = useHideOnScroll()
   useReminders()
   useHealthAutoSync()
+  useTargetCelebrations()
   useEffect(() => { const o = () => setChat('open'); window.addEventListener('open-coach', o); return () => window.removeEventListener('open-coach', o) }, [])
   const [quick, setQuick] = useState(false)
   const [menu, setMenu] = useState(false)

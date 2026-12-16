@@ -34,6 +34,8 @@ export async function onboard(page) {
   await next(); await next()
   await page.getByRole('button', { name: 'Start' }).click()
   await page.getByText(/Good (morning|afternoon|evening)/).waitFor()
+  // HAPTICS_IOS=1 runs any journey with the iPhone tap-haptic switches in place
+  if (process.env.HAPTICS_IOS) { await page.evaluate(() => localStorage.setItem('haptics-test-ios', '1')); await page.reload(); await page.waitForTimeout(600) }
 }
 export const expectText = async (loc, re, what, timeout = 4000) => {
   await loc.first().waitFor({ timeout }).catch(() => {})

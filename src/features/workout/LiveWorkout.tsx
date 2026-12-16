@@ -111,7 +111,8 @@ function Session({ initial }: { initial: WorkoutSession }) {
     const reps = st.reps || sug?.reps || prev?.reps || 0
     if (!reps) { toast('Enter reps first'); return }
     setSet(ei, si, { done: true, kg, reps, completedAt: Date.now() }, `set ${si + 1} of ${lib.get(e.exerciseId)?.name ?? 'exercise'}`)
-    haptic('medium')
+    // last open set of the exercise: a firmer "exercise done" pulse
+    haptic(e.sets.every((x, i) => i === si || x.done) ? 'success' : 'medium')
     // rest: within a superset, rest only after the last exercise of the group
     const nextInGroup = e.group && s.exercises[ei + 1]?.group === e.group
     if (wp.autoRest && !nextInGroup && e.restSec > 0) startRest(e.restSec, lib.get(e.exerciseId)?.name ?? '')
