@@ -46,6 +46,8 @@ export interface Prefs {
     fabActions: QuickActionId[]
     coachButton?: boolean // floating coach button (default on)
     edgeSwipe?: boolean // swipe from the left edge opens the side menu (default on)
+    homeHold?: boolean // press and hold the + button to go Home (default on)
+    homeSwipe?: boolean // swipe in from the right edge to go Home (default on)
   }
   workout: {
     defaultRestSec: number

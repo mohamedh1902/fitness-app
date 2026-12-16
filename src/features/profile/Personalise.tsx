@@ -185,6 +185,10 @@ function Nav() {
       <Section title="Side menu" note="Open the menu with the button at the top left of each main page. On wide screens it stays docked at the side.">
         <Toggle checked={n.edgeSwipe !== false} onChange={v => set({ edgeSwipe: v })} label="Swipe in from the left edge to open the menu" />
       </Section>
+      <Section title="Going Home" note="From any page: tap Home at the top of the menu, press and hold the + button, swipe in from the right edge, or press Alt+H (Option+H) on a keyboard.">
+        <Toggle checked={n.homeHold !== false} onChange={v => set({ homeHold: v })} label="Press and hold + to go Home" />
+        <Toggle checked={n.homeSwipe !== false} onChange={v => set({ homeSwipe: v })} label="Swipe in from the right edge to go Home" />
+      </Section>
       <Section title="Quick add (+) actions" note="Ticked actions are pinned first, in this order.">
         <SortableList label="Quick add actions" items={[...n.fabActions, ...allQa.filter(q => !n.fabActions.includes(q))]} keyOf={q => q}
           onChange={xs => set({ fabActions: xs.filter(x => n.fabActions.includes(x)) })} render={(q, _i, handle) => (

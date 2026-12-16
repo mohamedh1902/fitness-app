@@ -62,6 +62,32 @@ await step('quick add calories opens the quick-add form', async () => {
   await page.locator('.qa', { hasText: 'Quick add calories' }).click()
   await page.getByRole('dialog', { name: /Quick add/ }).getByText(/Calories|kcal/).first().waitFor()
 })
+const atHome = async () => { await page.waitForFunction(() => location.hash === '#/' || location.hash === ''); }
+await step('Home in one interaction: hold the + button', async () => {
+  await page.goto(URL + '#/workout/library'); await page.reload(); await page.waitForTimeout(500)
+  const b = await page.getByRole('button', { name: 'Quick add' }).boundingBox()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(600); await page.mouse.up()
+  await atHome()
+  await page.waitForTimeout(300)
+  if (await page.getByRole('dialog').count()) throw new Error('quick add opened after a hold')
+})
+await step('Home in one interaction: Alt+H and the menu logo', async () => {
+  await page.goto(URL + '#/profile/settings'); await page.waitForTimeout(300)
+  await page.keyboard.press('Alt+KeyH'); await atHome()
+  await page.goto(URL + '#/food'); await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  await page.getByRole('button', { name: /go to Home/ }).click(); await atHome()
+})
+await step('Home in one interaction: swipe in from the right edge', async () => {
+  await page.goto(URL + '#/progress'); await page.waitForTimeout(300)
+  await page.evaluate(() => {
+    const w = innerWidth
+    const t = (x) => new Touch({ identifier: 1, target: document.body, clientX: x, clientY: 400 })
+    window.dispatchEvent(new TouchEvent('touchstart', { touches: [t(w - 5)] }))
+    window.dispatchEvent(new TouchEvent('touchmove', { touches: [t(w - 90)] }))
+  })
+  await atHome()
+})
 await step('desktop docks the menu as a sidebar', async () => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(URL + '#/food')

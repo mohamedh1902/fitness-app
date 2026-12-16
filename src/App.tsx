@@ -1,7 +1,7 @@
 import { dueReminders, firedToday, gatherReminderData, markFired, notify } from './services/reminders'
 import { useCallback, useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
 import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { MenuButton, SideMenu, useEdgeSwipe } from './app/SideMenu'
+import { MenuButton, SideMenu, useEdgeSwipe, useHold, useHomeSwipe } from './app/SideMenu'
 import { AuthScreen, DeviceConflict, useAuth } from './features/auth/AuthScreen'
 import { signOut } from './services/auth'
 import { adoptDevice, deviceStatusFor, startSync, syncNow, wipeDeviceFor } from './services/sync'
@@ -191,6 +191,19 @@ function Shell() {
   useEffect(() => { const o = () => setSearch(true); window.addEventListener('open-search', o); return () => window.removeEventListener('open-search', o) }, [])
   const loc = useLocation()
   const nav = useNavigate()
+  const goHome = useCallback(() => {
+    haptic('medium'); setQuick(false); setMenu(false); setSearch(false)
+    if (window.location.hash.replace(/^#/, '').split('?')[0] === '/' || window.location.hash === '') window.scrollTo({ top: 0, behavior: 'smooth' })
+    else nav('/')
+  }, [nav])
+  useHomeSwipe(goHome, profile.onboarded && prefs.navigation.homeSwipe !== false)
+  useEffect(() => {
+    // keyboard: Alt+H (or Option+H) goes Home
+    const k = (e: KeyboardEvent) => { if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyH') { e.preventDefault(); goHome() } }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [goHome])
+  const { held, ...holdProps } = useHold(goHome, prefs.navigation.homeHold !== false)
   usePreload(PRELOAD)
   // open on the preferred start page (once per launch)
   const started = useRef(false)
@@ -227,7 +240,7 @@ function Shell() {
       <LiveBanner />
       <RestBar />
       {!loc.pathname.startsWith('/live') && chat !== 'min' && prefs.navigation.coachButton !== false && <button className={`fab${fabHidden ? ' away' : ''}`} aria-label="Open coach assistant" tabIndex={fabHidden ? -1 : 0} onClick={() => { haptic('light'); setChat('open') }}><Sparkles size={24} /></button>}
-      {!onLive && <button className={`plusbtn${quick ? ' open' : ''}`} aria-label="Quick add" aria-expanded={quick} onClick={() => { haptic('light'); setQuick(true) }}><Plus size={28} /></button>}
+      {!onLive && <button {...holdProps} className={`plusbtn${quick ? ' open' : ''}`} aria-label="Quick add" aria-description={prefs.navigation.homeHold !== false ? 'Press and hold to go Home' : undefined} aria-expanded={quick} onClick={() => { if (held.current) { held.current = false; return } haptic('light'); setQuick(true) }}><Plus size={28} /></button>}
     </div>
   )
 }

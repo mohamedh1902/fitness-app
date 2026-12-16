@@ -89,7 +89,7 @@ export function SideMenu({ open, onClose, desktop }: { open: boolean; onClose: (
         onPointerUp={() => { const d = drag.current?.dx ?? 0; drag.current = null; setDx(0); if (d < -70) onClose() }}
         onPointerCancel={() => { drag.current = null; setDx(0) }}>
         <div className="drawer-head">
-          <span className="drawer-brand">Menu</span>
+          <button className="drawer-brand" aria-label="Fitness and Wellness, go to Home" title="Home" onClick={() => { haptic('selection'); nav('/'); if (!desktop) onClose() }}><img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={28} height={28} /><span>Fitness</span></button>
           {!desktop && <button className="iconbtn" aria-label="Close menu" onClick={onClose}><X size={20} /></button>}
         </div>
         <div className="drawer-body">
@@ -129,4 +129,36 @@ export function useEdgeSwipe(onOpen: () => void, enabled: boolean) {
     window.addEventListener('touchmove', move, { passive: true })
     return () => { window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', move) }
   }, [onOpen, enabled])
+}
+
+/** Home in one gesture from anywhere: swipe in from the right edge (touch). */
+export function useHomeSwipe(goHome: () => void, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return
+    let start: { x: number; y: number } | null = null
+    const down = (e: TouchEvent) => { const t = e.touches[0]; start = t.clientX > window.innerWidth - 24 ? { x: t.clientX, y: t.clientY } : null }
+    const move = (e: TouchEvent) => {
+      if (!start) return
+      const t = e.touches[0]
+      if (start.x - t.clientX > 60 && Math.abs(t.clientY - start.y) < 40) { start = null; goHome() }
+    }
+    window.addEventListener('touchstart', down, { passive: true })
+    window.addEventListener('touchmove', move, { passive: true })
+    return () => { window.removeEventListener('touchstart', down); window.removeEventListener('touchmove', move) }
+  }, [goHome, enabled])
+}
+
+/** Press and hold (450 ms) for a second action on a button; the click after a hold is swallowed. */
+export function useHold(onHold: () => void, enabled: boolean, ms = 450) {
+  const timer = useRef<number | undefined>(undefined)
+  const held = useRef(false)
+  const clear = () => { window.clearTimeout(timer.current); timer.current = undefined }
+  useEffect(() => clear, [])
+  if (!enabled) return { held }
+  return {
+    held,
+    onPointerDown: () => { held.current = false; clear(); timer.current = window.setTimeout(() => { held.current = true; onHold() }, ms) },
+    onPointerUp: clear, onPointerLeave: clear, onPointerCancel: clear,
+    onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+  }
 }
