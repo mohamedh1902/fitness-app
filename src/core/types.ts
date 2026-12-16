@@ -291,6 +291,9 @@ export interface WorkoutTemplate {
   id: string
   name: string
   notes?: string
+  /** set when the routine came from an import, so the import can be undone */
+  importId?: string
+  source?: 'strong'
   exercises: TemplateExercise[]
   createdAt: number
   updatedAt: number

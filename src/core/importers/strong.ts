@@ -6,11 +6,13 @@
 import { col, num, parseCsv } from '../csv'
 import type { Exercise, SetType } from '../types'
 
-export interface StrongSet { type: SetType; weight: number; unit?: 'kg' | 'lb'; reps: number; distance?: number; seconds?: number; rpe?: number; note?: string }
-export interface StrongExercise { name: string; sets: StrongSet[] }
+export interface StrongSet { type: SetType; weight: number; unit?: 'kg' | 'lb'; reps: number; distance?: number; seconds?: number; rpe?: number; note?: string; /** logged with no weight, reps, distance or time */ empty?: boolean }
+export interface StrongExercise { name: string; sets: StrongSet[]; /** from the Rest Timer rows that follow its sets */ restSec?: number }
 export interface StrongWorkout { key: string; name: string; date: string; time: string; startedAt: number; durationMin?: number; notes?: string; exercises: StrongExercise[] }
 export interface StrongParse {
   workouts: StrongWorkout[]
+  /** every workout as logged, including empty sets (used to rebuild routines; history import uses `workouts`) */
+  allWorkouts: StrongWorkout[]
   exerciseNames: string[]
   unit: 'kg' | 'lb' | 'unknown' // from a Weight Unit column, if present
   counts: { workouts: number; exercises: number; sets: number; rows: number }
@@ -61,7 +63,7 @@ export function parseStrong(text: string): StrongParse {
   }
   const issues: string[] = []
   if (!C.date || !C.ex || !C.w || !C.reps) {
-    return { workouts: [], exerciseNames: [], unit: 'unknown', counts: { workouts: 0, exercises: 0, sets: 0, rows: rows.length }, skipped: { restTimers: 0, distanceOrTimeSets: 0, badRows: rows.length, emptySets: 0 }, issues: ['This doesn\'t look like a Strong export: it needs Date, Exercise Name, Weight and Reps columns.'] }
+    return { workouts: [], allWorkouts: [], exerciseNames: [], unit: 'unknown', counts: { workouts: 0, exercises: 0, sets: 0, rows: rows.length }, skipped: { restTimers: 0, distanceOrTimeSets: 0, badRows: rows.length, emptySets: 0 }, issues: ['This doesn\'t look like a Strong export: it needs Date, Exercise Name, Weight and Reps columns.'] }
   }
   const headerUnit = /\(lbs?\)/i.test(C.w) ? 'lb' : /\(kg\)/i.test(C.w) ? 'kg' : undefined
   const units = new Set<string>()
@@ -69,7 +71,15 @@ export function parseStrong(text: string): StrongParse {
   const byKey = new Map<string, StrongWorkout>()
   for (const r of rows) {
     const order = (r[C.order ?? ''] ?? '').trim()
-    if (/rest\s*timer/i.test(order) || /rest\s*timer/i.test(r[C.ex] ?? '')) { skipped.restTimers++; continue }
+    if (/rest\s*timer/i.test(order) || /rest\s*timer/i.test(r[C.ex] ?? '')) {
+      skipped.restTimers++
+      // a rest timer row belongs to the exercise it follows: keep its length for routines
+      const when = parseStrongDate(r[C.date] ?? ''), exName = (r[C.ex] ?? '').trim(), secs = num(r[C.sec ?? ''])
+      const w = when && byKey.get(`${when.date} ${when.time}|${(r[C.name ?? ''] ?? '').trim() || 'Workout'}`)
+      const ex = w?.exercises.find(e => e.name === exName)
+      if (ex && secs && secs > 0) ex.restSec = Math.round(secs)
+      continue
+    }
     const when = parseStrongDate(r[C.date] ?? '')
     const exName = (r[C.ex] ?? '').trim()
     if (!when || !exName) { skipped.badRows++; continue }
@@ -86,21 +96,23 @@ export function parseStrong(text: string): StrongParse {
     const distance = num(r[C.dist ?? '']), seconds = num(r[C.sec ?? ''])
     const rowUnit = C.unit && r[C.unit] ? (/lb/i.test(r[C.unit]) ? 'lb' : 'kg') : undefined
     if (rowUnit) units.add(rowUnit)
+    const type: SetType = /^w/i.test(order) ? 'warmup' : /^d/i.test(order) ? 'drop' : /^f/i.test(order) ? 'failure' : 'working'
     if (!reps && !weight) {
       if ((distance ?? 0) > 0 || (seconds ?? 0) > 0) skipped.distanceOrTimeSets++
-      else skipped.emptySets++
+      else { skipped.emptySets++; ex.sets.push({ type, weight: 0, reps: 0, empty: true, note: (r[C.notes ?? ''] ?? '').trim() || undefined }) }
       continue
     }
-    const type: SetType = /^w/i.test(order) ? 'warmup' : /^d/i.test(order) ? 'drop' : /^f/i.test(order) ? 'failure' : 'working'
     ex.sets.push({ type, weight, unit: rowUnit, reps: Math.round(reps), distance, seconds, rpe: num(r[C.rpe ?? '']), note: (r[C.notes ?? ''] ?? '').trim() || undefined })
   }
-  const workouts = [...byKey.values()].map(w => ({ ...w, exercises: w.exercises.filter(e => e.sets.length) })).filter(w => w.exercises.length).sort((a, b) => a.startedAt - b.startedAt)
+  const allWorkouts = [...byKey.values()].sort((a, b) => a.startedAt - b.startedAt)
+  // history keeps only sets that were actually logged
+  const workouts = allWorkouts.map(w => ({ ...w, exercises: w.exercises.map(e => ({ ...e, sets: e.sets.filter(s => !s.empty) })).filter(e => e.sets.length) })).filter(w => w.exercises.length)
   const unit = units.size === 1 ? ([...units][0] === 'lb' ? 'lb' : 'kg') : headerUnit ?? 'unknown'
   if (units.size > 1) issues.push('The file mixes kg and lb. Each set is converted using its own unit.')
   if (skipped.distanceOrTimeSets) issues.push(`${skipped.distanceOrTimeSets} distance or timed ${skipped.distanceOrTimeSets === 1 ? 'set' : 'sets'} (cardio, planks) ${skipped.distanceOrTimeSets === 1 ? 'isn\'t' : 'aren\'t'} imported as strength sets.`)
   if (skipped.badRows) issues.push(`${skipped.badRows} rows had no readable date or exercise and were skipped.`)
   const exerciseNames = [...new Set(workouts.flatMap(w => w.exercises.map(e => e.name)))].sort()
-  return { workouts, exerciseNames, unit, counts: { workouts: workouts.length, exercises: exerciseNames.length, sets: workouts.reduce((a, w) => a + w.exercises.reduce((b, e) => b + e.sets.length, 0), 0), rows: rows.length }, skipped, issues }
+  return { workouts, allWorkouts, exerciseNames, unit, counts: { workouts: workouts.length, exercises: exerciseNames.length, sets: workouts.reduce((a, w) => a + w.exercises.reduce((b, e) => b + e.sets.length, 0), 0), rows: rows.length }, skipped, issues }
 }
 
 // ── Exercise matching
@@ -110,7 +122,7 @@ const ALIAS: Record<string, string> = {
   'squat barbell': 'squat', 'back squat barbell': 'squat', 'deadlift barbell': 'deadlift', 'overhead press barbell': 'ohp', 'strict military press barbell': 'ohp',
   'pull up': 'pull-up', 'chin up': 'chin-up', 'pull up assisted': 'assisted-pull-up', 'bent over row barbell': 'barbell-row', 'bent over one arm row dumbbell': 'db-row',
   'lat pulldown cable': 'lat-pulldown', 'seated row cable': 'seated-cable-row', 'bicep curl barbell': 'barbell-curl', 'bicep curl dumbbell': 'db-curl', 'bicep curl cable': 'cable-curl',
-  'ez bar curl': 'ez-curl', 'hammer curl dumbbell': 'hammer-curl', 'preacher curl barbell': 'preacher-curl', 'triceps pushdown cable straight bar': 'tricep-pushdown', 'triceps pushdown cable': 'tricep-pushdown',
+  'ez bar curl': 'ez-curl', 'hammer curl dumbbell': 'hammer-curl', 'preacher curl barbell': 'fx-preacher-curl', 'preacher curl machine': 'preacher-curl', 'triceps pushdown cable straight bar': 'tricep-pushdown', 'triceps pushdown cable': 'tricep-pushdown',
   'triceps extension cable': 'overhead-tricep-extension', 'triceps extension dumbbell': 'overhead-tricep-extension', 'skullcrusher barbell': 'skull-crusher', 'skull crusher barbell': 'skull-crusher',
   'lateral raise dumbbell': 'lateral-raise', 'lateral raise cable': 'cable-lateral-raise', 'lateral raise machine': 'machine-lateral-raise', 'reverse fly dumbbell': 'db-rear-delt-fly', 'reverse fly machine': 'rear-delt-fly',
   'face pull cable': 'face-pull', 'shrug dumbbell': 'shrug', 'shrug barbell': 'barbell-shrug', 'leg press': 'leg-press', 'leg press machine': 'leg-press', 'leg extension machine': 'leg-extension',
@@ -128,6 +140,7 @@ const ALIAS: Record<string, string> = {
 
 export const normName = (s: string) => s.toLowerCase().replace(/[()\-–,/]/g, ' ').replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
 const STOP = new Set(['the', 'a', 'with', 'on', 'of'])
+const EQUIP_WORDS = new Set(['cable', 'dumbbell', 'barbell', 'machine', 'smith', 'band', 'kettlebell', 'plate', 'loaded', 'ez', 'bar', 'trap', 'landmine', 'suspension', 'ball', 'lying', 'seated', 'standing', 'kneeling', 'incline', 'decline'])
 const tokens = (s: string) => new Set(normName(s).split(' ').filter(t => t && !STOP.has(t)).map(t => t.replace(/s$/, '')))
 
 export interface Match { id: string; how: 'name' | 'alias' | 'similar' }
@@ -137,15 +150,55 @@ export function matchExercise(name: string, lib: Exercise[]): Match | undefined 
   const n = normName(name)
   const byName = lib.find(e => normName(e.name) === n)
   if (byName) return { id: byName.id, how: 'name' }
+  // other names: catalogue aliases include the names other apps use (e.g. Strong's)
+  const byAlias = lib.find(e => !e.custom && e.aliases?.some(a => normName(a) === n))
+  if (byAlias) return { id: byAlias.id, how: 'alias' }
   const alias = ALIAS[n]
   if (alias && lib.some(e => e.id === alias)) return { id: alias, how: 'alias' }
   const a = tokens(name)
   let best: { id: string; score: number } | undefined
   for (const e of lib) {
     const b = tokens(e.name)
+    // a loose match must not add equipment or a position the original name doesn't mention (a "chest fly" isn't a "cable fly")
+    if ([...b].some(t => EQUIP_WORDS.has(t) && !a.has(t))) continue
     const inter = [...a].filter(t => b.has(t)).length
     const score = inter / (a.size + b.size - inter)
     if (!best || score > best.score) best = { id: e.id, score }
   }
   return best && best.score >= 0.6 ? { id: best.id, how: 'similar' } : undefined
+}
+
+
+// ── Routines (templates) rebuilt from logged workouts
+
+export interface StrongRoutine {
+  key: string
+  /** the workout name in Strong, as logged most recently */
+  sourceName: string
+  suggestedName: string
+  sessions: number
+  firstDate: string
+  lastDate: string
+  /** the most recent session: the routine is rebuilt from this one */
+  latest: StrongWorkout
+}
+
+/** "Chest/Shoulders Day 1" → "Chest / Shoulders" */
+export function cleanRoutineName(name: string) {
+  return name.replace(/\s+/g, ' ').trim().replace(/\s*[-–:]?\s*\bday\s*\d+\s*$/i, '').replace(/\s*\/\s*/g, ' / ').trim() || name.trim()
+}
+
+/** Workouts grouped by name (repeats of the same routine), newest first. Exercises with no sets at all
+ * (planned in Strong but never logged) are kept, because a routine should list them. */
+export function strongRoutines(p: Pick<StrongParse, 'allWorkouts'>): StrongRoutine[] {
+  const g = new Map<string, StrongWorkout[]>()
+  for (const w of p.allWorkouts) {
+    const k = w.name.replace(/\s+/g, ' ').trim().toLowerCase()
+    g.set(k, [...(g.get(k) ?? []), w])
+  }
+  return [...g.entries()].map(([key, ws]) => {
+    const sorted = [...ws].sort((a, b) => a.startedAt - b.startedAt)
+    const latest = sorted[sorted.length - 1]
+    return { key, sourceName: latest.name.replace(/\s+/g, ' ').trim(), suggestedName: cleanRoutineName(latest.name), sessions: ws.length, firstDate: sorted[0].date, lastDate: latest.date, latest }
+  }).sort((a, b) => b.latest.startedAt - a.latest.startedAt)
 }

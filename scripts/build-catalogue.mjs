@@ -27,10 +27,10 @@ export const CATALOGUE_VERSION = 1
 // ---- load the app's own library and equipment list (TypeScript) via a throwaway bundle ----
 const tmp = mkdtempSync(join(tmpdir(), 'catalogue-'))
 const entry = join(tmp, 'entry.ts')
-writeFileSync(entry, `export { ALL_EXERCISES, movementOf } from ${JSON.stringify(join(root, 'src/data/library.ts'))}\nexport { EQUIPMENT_BY_ID } from ${JSON.stringify(join(root, 'src/data/equipment.ts'))}\n`)
+writeFileSync(entry, `export { ALL_EXERCISES, movementOf, RETIRED_EXERCISES } from ${JSON.stringify(join(root, 'src/data/library.ts'))}\nexport { EQUIPMENT_BY_ID } from ${JSON.stringify(join(root, 'src/data/equipment.ts'))}\n`)
 const out = join(tmp, 'lib.mjs')
 execFileSync(join(root, 'node_modules/.bin/rolldown'), [entry, '--format', 'esm', '--file', out], { stdio: 'ignore' })
-const { ALL_EXERCISES: CORE, movementOf, EQUIPMENT_BY_ID } = await import(pathToFileURL(out).href)
+const { ALL_EXERCISES: CORE, movementOf, EQUIPMENT_BY_ID, RETIRED_EXERCISES } = await import(pathToFileURL(out).href)
 const FEDB = JSON.parse(readFileSync(join(root, 'data-sources/free-exercise-db/exercises.json'), 'utf8'))
 
 const MUSCLES = new Set(['chest', 'front-delts', 'side-delts', 'rear-delts', 'lats', 'upper-back', 'traps', 'lower-back', 'biceps', 'triceps', 'forearms', 'abs', 'obliques', 'glutes', 'quads', 'hamstrings', 'adductors', 'abductors', 'calves', 'cardio'])
@@ -164,6 +164,9 @@ for (const c of CORE) {
   corePatch[c.id] = { aliases: [], equipmentIds: equipFor(c.name, TYPE_EQUIP[c.equipment] ?? [], kind === 'cardio'), kind, goals: goalsFor(kind, mv), source: 'core' }
 }
 const coreIds = new Set(CORE.map(c => c.id))
+// built-ins retired as duplicates of another built-in: their names stay searchable on the one kept
+const RETIRED_NAMES = { 'walking-lunge': 'Walking lunge', 'machine-preacher-curl': 'Preacher curl (machine)' }
+for (const [old, keep] of Object.entries(RETIRED_EXERCISES)) { if (!corePatch[keep]) fail(`retired target ${keep} missing`); corePatch[keep].aliases.push(RETIRED_NAMES[old] ?? old) }
 const report = { coreDupes: [], authoredDupes: [], fedbDupes: [], fedbSameAs: [] }
 
 // ---- 2. authored ----
@@ -240,8 +243,7 @@ for (const e of [...authored, ...fedb]) {
 }
 
 // names must be unique (case-insensitive); later sources get their equipment added in brackets
-const RETIRED = new Set(['walking-lunge']) // duplicate of 'lunge' in the app's own library; see src/data/library.ts
-const taken = new Set(CORE.filter(c => !RETIRED.has(c.id)).map(c => c.name.toLowerCase()))
+const taken = new Set(CORE.map(c => c.name.toLowerCase()))
 for (const e of [...authored, ...fedb]) {
   let n = e.name
   if (taken.has(n.toLowerCase())) { e.aliases.unshift(n); n = `${n} (${EQUIP_LABEL[e.equipment]})` }

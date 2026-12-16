@@ -13,7 +13,7 @@ seated-cable-chest-press|Seated chest press (cable)|chest|triceps,front-delts|ca
 standing-cable-chest-press|Standing chest press (cable)|chest|triceps,front-delts,abs|cable|functional-trainer,cable-crossover,single-d-handle|push|push,compound|strength|i|press|
 single-arm-cable-chest-press|Single-arm chest press (cable)|chest|triceps,obliques|cable|functional-trainer,single-d-handle|push|push,compound|strength|i|press|
 incline-cable-press|Incline press (cable)|chest,front-delts|triceps|cable|functional-trainer,adjustable-bench,single-d-handle|push|push,compound|strength|i|inclinepress|
-single-arm-cable-fly|Single-arm chest fly (cable)|chest|front-delts|cable|cable-crossover,functional-trainer,single-d-handle|push|push,isolation|strength|b|fly|Single arm chest fly;One-arm cable fly
+single-arm-cable-fly|Single-arm chest fly (cable)|chest|front-delts|cable|cable-crossover,functional-trainer,single-d-handle|push|push,isolation|strength|b|fly|One-arm cable fly
 low-to-high-cable-fly|Low-to-high cable fly|chest|front-delts|cable|cable-crossover,single-d-handle|push|push,isolation|strength|b|fly|Upper chest cable fly
 high-to-low-cable-fly|High-to-low cable fly|chest|front-delts|cable|cable-crossover,single-d-handle|push|push,isolation|strength|b|fly|Cable crossover (high pulley)
 seated-cable-fly|Seated cable fly|chest|front-delts|cable|functional-trainer,adjustable-bench,single-d-handle|push|push,isolation|strength|b|fly|
@@ -154,7 +154,7 @@ single-arm-cable-preacher|Single-arm preacher curl (cable)|biceps||cable|single-
 hammer-preacher-db|Hammer preacher curl (dumbbell)|biceps,forearms||dumbbell|fixed-dumbbells,preacher-bench|pull|pull,isolation|strength|b|curl|
 seated-incline-hammer|Seated hammer curl (dumbbell)|biceps,forearms||dumbbell|fixed-dumbbells,utility-bench|pull|pull,isolation|strength|b|curl|
 triceps-press-machine|Triceps press (machine)|triceps|chest|machine|triceps-press-machine|push|push,compound|strength|b|dip|Triceps press machine;Seated dip machine (triceps)
-single-arm-triceps-extension-cable|Single-arm overhead extension (cable)|triceps||cable|single-cable-column,single-d-handle|push|push,isolation|strength|b|trioh|Single arm tricep extension
+single-arm-triceps-extension-cable|Single-arm overhead extension (cable)|triceps||cable|single-cable-column,single-d-handle|push|push,isolation|strength|b|trioh|
 single-arm-pushdown|Single-arm pushdown (cable)|triceps||cable|single-cable-column,single-d-handle|push|push,isolation|strength|b|tripush|
 ez-overhead-extension|Overhead triceps extension (EZ bar)|triceps||ez-bar|ez-curl-bar,utility-bench|push|push,isolation|strength|b|trioh|French press (EZ bar)
 db-overhead-extension-two-hand|Overhead triceps extension (dumbbell, two hands)|triceps||dumbbell|fixed-dumbbells,utility-bench|push|push,isolation|strength|b|trioh|
@@ -235,7 +235,7 @@ band-hip-thrust|Hip thrust (band)|glutes|hamstrings|band|loop-band,flat-bench|le
 db-glute-bridge|Glute bridge (dumbbell)|glutes|hamstrings|dumbbell|fixed-dumbbells,yoga-mat|legs|hinge,isolation|strength|b|thrust|
 pl-glute-drive|Glute bridge (plate-loaded machine)|glutes|hamstrings|machine|pl-glute-drive|legs|hinge,isolation|strength|b|thrust|
 frog-pump|Frog pump|glutes||bodyweight|yoga-mat|legs|hinge,isolation|strength|b|thrust|
-single-leg-lying-curl|Single-leg lying leg curl|hamstrings|calves|machine|lying-leg-curl-machine|legs|isolation|strength|b|legcurl|Single leg curl
+single-leg-lying-curl|Single-leg lying leg curl|hamstrings|calves|machine|lying-leg-curl-machine|legs|isolation|strength|b|legcurl|
 single-leg-seated-curl|Single-leg seated leg curl|hamstrings||machine|seated-leg-curl-machine|legs|isolation|strength|b|legcurl|
 kneeling-leg-curl|Kneeling leg curl (machine)|hamstrings||machine|kneeling-leg-curl-machine,pl-kneeling-leg-curl|legs|isolation|strength|b|legcurl|
 slider-leg-curl|Sliding leg curl|hamstrings|glutes|bodyweight|sliders|legs|isolation|strength|i|legcurl|

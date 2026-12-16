@@ -1,8 +1,8 @@
 // Writes parsed imports into the database. Imports only ever ADD records: nothing that already exists is
 // changed. Every record carries the batch id, so a whole import can be undone without touching anything else.
 import { db, uid, type ImportBatch } from './db'
-import type { Equipment, Exercise, SessionExercise, WorkoutSession } from '../core/types'
-import type { StrongParse } from '../core/importers/strong'
+import type { Equipment, Exercise, SessionExercise, TemplateExercise, TemplateSet, WorkoutSession, WorkoutTemplate } from '../core/types'
+import type { StrongParse, StrongRoutine } from '../core/importers/strong'
 import { lbToKg } from '../core/units'
 import { minuteKey } from '../services/healthShared'
 import type { ActivityDay, CardioSession, FoodEntry, Measurement, WeightEntry, WellnessCheckin } from '../core/types'
@@ -36,24 +36,86 @@ export async function strongDuplicates(p: StrongParse): Promise<Set<string>> {
   return dup
 }
 
+/** Exercise ids for imported names: the chosen match, an earlier import's custom exercise with the same
+ * name, or a new custom exercise that keeps the original name. */
+function resolveExercises(names: string[], mapping: Record<string, ExerciseChoice>, lib: Exercise[], now: number, restFor: (n: string) => number | undefined) {
+  const ids: Record<string, string> = {}
+  const newExercises: Exercise[] = []
+  for (const name of names) {
+    const c = mapping[name] ?? { kind: 'new' }
+    if (c.kind === 'existing' && lib.some(e => e.id === c.id)) { ids[name] = c.id; continue }
+    const same = lib.find(e => e.custom && e.name.trim().toLowerCase() === name.toLowerCase()) ?? newExercises.find(e => e.name === name)
+    if (same) { ids[name] = same.id; continue }
+    const ex: Exercise = { id: `custom-${uid()}`, name, primary: [], secondary: [], equipment: equipmentFromName(name), category: 'imported', instructions: [], mistakes: [], alternatives: [], defaultRestSec: restFor(name) ?? 120, custom: true, createdAt: now }
+    newExercises.push(ex); ids[name] = ex.id
+  }
+  return { ids, newExercises }
+}
+
+const fmtDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+const fmtDur = (m?: number) => m == null ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`
+
+/** Build routines from the most recent session of each chosen Strong workout. Only adds: existing routines
+ * are never changed, no programme is started and the schedule isn't touched. */
+export function planStrongRoutines(chosen: { routine: StrongRoutine; name: string }[], unit: 'kg' | 'lb', ids: Record<string, string>, batchId: string, now: number): WorkoutTemplate[] {
+  return chosen.map(({ routine: r, name }) => {
+    const w = r.latest
+    const exercises: TemplateExercise[] = w.exercises.map((e, i) => {
+      const logged = e.sets.filter(s => !s.empty)
+      const empty = e.sets.length - logged.length
+      const sets: TemplateSet[] = e.sets.map(s => s.empty
+        ? { type: s.type, repMin: 8, repMax: 12 }
+        : { type: s.type, repMin: s.reps, repMax: s.reps, targetKg: s.weight > 0 ? Math.round(((s.unit ?? unit) === 'lb' ? lbToKg(s.weight) : s.weight) * 100) / 100 : undefined })
+      const notes = [...new Set(e.sets.map(s => s.note).filter(Boolean))]
+      if (empty) notes.push(`Strong had ${empty === 1 ? 'a set' : `${empty} sets`} here with no reps or weight logged, so ${empty === 1 ? 'it uses' : 'they use'} 8–12 reps as a placeholder target. Change it to what you plan to do.`)
+      return { key: `${i}-${uid()}`, exerciseId: ids[e.name], sets, restSec: e.restSec ?? 120, notes: notes.join(' · ') || undefined }
+    })
+    const span = r.sessions > 1 ? ` It was logged ${r.sessions} times between ${fmtDate(r.firstDate)} and ${fmtDate(r.lastDate)}.` : ''
+    const notes = `From Strong: “${r.sourceName}”, built from your session on ${fmtDate(w.date)} at ${w.time}${w.durationMin ? ` (${fmtDur(w.durationMin)})` : ''}.${span}${w.notes ? `\n${w.notes}` : ''}`
+    return { id: uid(), name: name.trim(), notes, exercises, createdAt: now, updatedAt: now, importId: batchId, source: 'strong' }
+  })
+}
+
+/** Existing routines with the same name (case-insensitive) as a planned one. */
+export async function routineNameClashes(names: string[]): Promise<Set<string>> {
+  const have = new Set((await db.templates.toArray()).map(t => t.name.trim().toLowerCase()))
+  return new Set(names.filter(n => have.has(n.trim().toLowerCase())))
+}
+
+export async function applyStrongRoutines(o: { fileName: string; unit: 'kg' | 'lb'; mapping: Record<string, ExerciseChoice>; chosen: { routine: StrongRoutine; name: string }[] }): Promise<ImportBatch> {
+  const names = o.chosen.map(c => c.name.trim())
+  if (names.some(n => !n)) throw new Error('Every routine needs a name')
+  if (new Set(names.map(n => n.toLowerCase())).size !== names.length) throw new Error('Two routines have the same name')
+  const clash = await routineNameClashes(names)
+  if (clash.size) throw new Error(`You already have a routine called ${[...clash].join(', ')}`)
+  const batchId = uid()
+  const now = Date.now()
+  const lib = await db.exercises.toArray()
+  const exNames = [...new Set(o.chosen.flatMap(c => c.routine.latest.exercises.map(e => e.name)))]
+  const rest = new Map(o.chosen.flatMap(c => c.routine.latest.exercises.map(e => [e.name, e.restSec] as const)))
+  const { ids, newExercises } = resolveExercises(exNames, o.mapping, lib, now, n => rest.get(n))
+  const templates = planStrongRoutines(o.chosen, o.unit, ids, batchId, now)
+  const batch: ImportBatch = {
+    id: batchId, source: 'strong', at: now, fileName: o.fileName,
+    counts: { routines: templates.length, exercises: templates.reduce((a, t) => a + t.exercises.length, 0), sets: templates.reduce((a, t) => a + t.exercises.reduce((b, e) => b + e.sets.length, 0), 0), newExercises: newExercises.length },
+    ids: { templates: templates.map(t => t.id), exercises: newExercises.map(e => e.id) },
+  }
+  await db.transaction('rw', db.templates, db.exercises, db.imports, async () => {
+    await db.exercises.bulkAdd(newExercises)
+    await db.templates.bulkAdd(templates)
+    await db.imports.add(batch)
+  })
+  return batch
+}
+
 export async function applyStrong(p: StrongParse, o: { fileName: string; unit: 'kg' | 'lb'; mapping: Record<string, ExerciseChoice>; skip: Set<string> }): Promise<ImportBatch> {
   const batchId = uid()
   const now = Date.now()
   const lib = await db.exercises.toArray()
-  const ids: Record<string, string> = {}
-  const newExercises: Exercise[] = []
-  for (const name of p.exerciseNames) {
-    const c = o.mapping[name] ?? { kind: 'new' }
-    if (c.kind === 'existing' && lib.some(e => e.id === c.id)) { ids[name] = c.id; continue }
-    // Reuse a custom exercise with the identical name (e.g. from an earlier import) rather than duplicating it.
-    const same = lib.find(e => e.custom && e.name.trim().toLowerCase() === name.toLowerCase()) ?? newExercises.find(e => e.name === name)
-    if (same) { ids[name] = same.id; continue }
-    const ex: Exercise = { id: `custom-${uid()}`, name, primary: [], secondary: [], equipment: equipmentFromName(name), category: 'imported', instructions: [], mistakes: [], alternatives: [], defaultRestSec: 120, custom: true, createdAt: now }
-    newExercises.push(ex); ids[name] = ex.id
-  }
+  const { ids, newExercises } = resolveExercises(p.exerciseNames, o.mapping, lib, now, () => undefined)
   const sessions: WorkoutSession[] = p.workouts.filter(w => !o.skip.has(w.key)).map(w => {
     const exercises: SessionExercise[] = w.exercises.map((e, i) => ({
-      key: `${i}-${uid()}`, exerciseId: ids[e.name], restSec: 120,
+      key: `${i}-${uid()}`, exerciseId: ids[e.name], restSec: e.restSec ?? 120,
       sets: e.sets.map(s => ({ id: uid(), type: s.type, kg: Math.round(((s.unit ?? o.unit) === 'lb' ? lbToKg(s.weight) : s.weight) * 100) / 100, reps: s.reps, rpe: s.rpe, done: true })),
       notes: [...new Set(e.sets.map(s => s.note).filter(Boolean))].join(' · ') || undefined,
     }))
@@ -76,7 +138,7 @@ export async function applyStrong(p: StrongParse, o: { fileName: string; unit: '
 export async function undoImport(id: string): Promise<void> {
   const b = await db.imports.get(id)
   if (!b) return
-  await db.transaction('rw', [db.sessions, db.exercises, db.entries, db.weights, db.cardio, db.foods, db.templates, db.measurements, db.activity, db.wellness, db.imports], async () => {
+  await db.transaction('rw', [db.sessions, db.exercises, db.entries, db.weights, db.cardio, db.foods, db.templates, db.programmes, db.measurements, db.activity, db.wellness, db.imports], async () => {
     const own = <T extends { importId?: string }>(rows: (T | undefined)[]) => rows.filter((r): r is T => !!r && r.importId === id)
     if (b.ids.sessions?.length) await db.sessions.bulkDelete(own(await db.sessions.bulkGet(b.ids.sessions)).map(s => s.id))
     if (b.ids.entries?.length) await db.entries.bulkDelete(own(await db.entries.bulkGet(b.ids.entries)).map(s => s.id))
@@ -85,6 +147,13 @@ export async function undoImport(id: string): Promise<void> {
     if (b.ids.activity?.length) await db.activity.bulkDelete(own(await db.activity.bulkGet(b.ids.activity)).map(a => a.date))
     if (b.ids.wellness?.length) await db.wellness.bulkDelete(own(await db.wellness.bulkGet(b.ids.wellness)).map(w => w.date))
     if (b.ids.measurements?.length) await db.measurements.bulkDelete(b.ids.measurements)
+    if (b.ids.templates?.length) {
+      // a routine the user has edited since the import is theirs now: keep it
+      // any id a programme refers to (schedule or day list) keeps that routine
+      const inProgramme = new Set((await db.programmes.toArray()).flatMap(pr => JSON.stringify(pr).match(/"[^"]+"/g) ?? []).map(x => x.slice(1, -1)))
+      const mine = own(await db.templates.bulkGet(b.ids.templates)).filter(t => t.updatedAt === t.createdAt && !inProgramme.has(t.id))
+      await db.templates.bulkDelete(mine.map(t => t.id))
+    }
     if (b.ids.exercises?.length) {
       const used = new Set<string>()
       for (const s of await db.sessions.toArray()) for (const e of s.exercises) used.add(e.exerciseId)

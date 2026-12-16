@@ -4,13 +4,15 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, ChevronRight, Dumbbell, FileUp, Heart, Undo2, Utensils } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db } from '../../db/db'
-import { parseStrong, matchExercise, type StrongParse } from '../../core/importers/strong'
+import { parseStrong, matchExercise, strongRoutines, type StrongParse, type StrongRoutine, type StrongSet } from '../../core/importers/strong'
 import { parseMfp, guessWeightUnit, type MfpParse } from '../../core/importers/mfp'
-import { applyMfp, applyStrong, mfpToKg, planMfp, strongDuplicates, undoImport, type ExerciseChoice, type MfpPlan, type MfpWeightUnit } from '../../db/importers'
+import { applyMfp, applyStrong, applyStrongRoutines, mfpToKg, planMfp, strongDuplicates, undoImport, type ExerciseChoice, type MfpPlan, type MfpWeightUnit } from '../../db/importers'
 import { addDays, formatDay } from '../../core/dates'
 import { parseAppleHealth, type HealthParse } from '../../core/importers/appleHealth'
 import { applyHealth, planHealth, type HealthPlan } from '../../db/importers'
 import { Bar, Confirm, Seg, Toggle, haptic } from '../../ui/kit'
+import type { Exercise } from '../../core/types'
+import { ExercisePicker } from '../workout/ExercisePicker'
 
 function Head({ title, to = '/profile/data' }: { title: string; to?: string }) {
   const nav = useNavigate()
@@ -42,7 +44,7 @@ function Hub() {
     <div className="page">
       <Head title="Import from other apps" />
       <div className="list">
-        <button className="li" onClick={() => nav('strong')}><span className="icon-badge"><Dumbbell size={18} /></span><span className="main"><span className="title">Strong</span><span className="meta">Workout history from Strong's CSV export</span></span><ChevronRight size={18} className="faint" /></button>
+        <button className="li" onClick={() => nav('strong')}><span className="icon-badge"><Dumbbell size={18} /></span><span className="main"><span className="title">Strong</span><span className="meta">Routines and workout history from Strong's CSV export</span></span><ChevronRight size={18} className="faint" /></button>
         <button className="li" onClick={() => nav('mfp')}><span className="icon-badge"><Utensils size={18} /></span><span className="main"><span className="title">MyFitnessPal</span><span className="meta">Food diary, weight, measurements and exercise</span></span><ChevronRight size={18} className="faint" /></button>
         <button className="li" onClick={() => nav('shortcut')}><span className="icon-badge"><Heart size={18} /></span><span className="main"><span className="title">Apple Health sync (Shortcut)</span><span className="meta">Latest 14 days of steps, sleep, heart rate and weight, including Fitbit</span></span><ChevronRight size={18} className="faint" /></button>
         <button className="li" onClick={() => nav('apple-health')}><span className="icon-badge"><Heart size={18} /></span><span className="main"><span className="title">Apple Health (and Fitbit)</span><span className="meta">Steps, sleep, heart rate, weight and workouts from the Health app's export</span></span><ChevronRight size={18} className="faint" /></button>
@@ -77,7 +79,7 @@ export function ImportHistory() {
   )
 }
 
-const LABEL: Record<string, string> = { activityDays: 'days of activity', wellnessDays: 'days of sleep and heart data', workouts: 'workouts', sets: 'sets', newExercises: 'new exercises', foodEntries: 'diary entries', weights: 'weigh-ins', measurements: 'measurements', cardio: 'cardio sessions' }
+const LABEL: Record<string, string> = { routines: 'routines', exercises: 'exercises', activityDays: 'days of activity', wellnessDays: 'days of sleep and heart data', workouts: 'workouts', sets: 'sets', newExercises: 'new exercises', foodEntries: 'diary entries', weights: 'weigh-ins', measurements: 'measurements', cardio: 'cardio sessions' }
 
 function FilePick({ accept, multiple, onFiles, label }: { accept: string; multiple?: boolean; onFiles: (f: File[]) => void; label: string }) {
   return <label className="btn primary block"><FileUp size={18} /> {label}<input type="file" accept={accept} multiple={multiple} hidden data-testid="import-file" onChange={e => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onFiles(f) }} /></label>
@@ -90,17 +92,43 @@ function Issues({ items }: { items: string[] }) {
 
 // ── Strong
 
+/** Shows the chosen match for an imported exercise name, with a picker to change it. */
+function MatchRow({ name, choice, lib, onChange, detail }: { name: string; choice?: ExerciseChoice; lib: Map<string, Exercise>; onChange: (c: ExerciseChoice) => void; detail?: string }) {
+  const [picking, setPicking] = useState(false)
+  const ex = choice?.kind === 'existing' ? lib.get(choice.id) : undefined
+  return (
+    <div className="li tight" style={{ padding: '8px 0', display: 'grid', gap: 4 }}>
+      <span className="title small">{name}</span>
+      {detail && <span className="tiny muted">{detail}</span>}
+      <span className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <span className={'small grow ' + (ex ? '' : 'muted')} data-match={name}>{ex ? `→ ${ex.name}` : `→ New exercise “${name}”`}</span>
+        <button className="btn sm" aria-label={`Change match for ${name}`} onClick={() => setPicking(true)}>Change</button>
+        {ex && <button className="btn sm ghost" aria-label={`Keep ${name} as its own exercise`} onClick={() => onChange({ kind: 'new' })}>Keep name</button>}
+      </span>
+      {picking && <ExercisePicker title={`Match “${name}”`} onClose={() => setPicking(false)} onPick={ids => { setPicking(false); if (ids[0]) onChange({ kind: 'existing', id: ids[0] }) }} />}
+    </div>
+  )
+}
+
+const setLabel = (s: StrongSet, unit: 'kg' | 'lb') => s.empty ? 'no reps logged' : `${s.type === 'warmup' ? 'W ' : s.type === 'drop' ? 'D ' : s.type === 'failure' ? 'F ' : ''}${s.weight ? `${s.weight} ${unit} × ` : ''}${s.reps}`
+
 function StrongImport() {
   const { toast, profile } = useApp()
   const nav = useNavigate()
-  const lib = useLiveQuery(() => db.exercises.orderBy('name').toArray(), [])
+  const libArr = useLiveQuery(() => db.exercises.toArray(), [])
+  const lib = useMemo(() => new Map((libArr ?? []).map(e => [e.id, e])), [libArr])
   const [file, setFile] = useState<string>()
   const [p, setP] = useState<StrongParse>()
+  const [mode, setMode] = useState<'routines' | 'history'>('routines')
   const [dups, setDups] = useState<Set<string>>(new Set())
   const [unit, setUnit] = useState<'kg' | 'lb'>('kg')
   const [map, setMap] = useState<Record<string, ExerciseChoice>>({})
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<Record<string, number>>()
+  const [done, setDone] = useState<{ kind: 'routines' | 'history'; counts: Record<string, number>; names?: string[] }>()
+  const routines = useMemo(() => p ? strongRoutines(p) : [], [p])
+  const [pick, setPick] = useState<Record<string, { on: boolean; name: string }>>({})
+  const [open, setOpen] = useState<string>()
+  const existingNames = useLiveQuery(async () => new Set((await db.templates.toArray()).map(t => t.name.trim().toLowerCase())), [], new Set<string>())
 
   const load = async (f: File) => {
     const parsed = parseStrong(await f.text())
@@ -108,18 +136,36 @@ function StrongImport() {
     setUnit(parsed.unit === 'unknown' ? (profile?.units?.weight === 'kg' ? 'kg' : 'lb') : parsed.unit)
     setDups(parsed.workouts.length ? await strongDuplicates(parsed) : new Set())
     const all = await db.exercises.toArray()
-    setMap(Object.fromEntries(parsed.exerciseNames.map(n => { const m = matchExercise(n, all); return [n, m ? { kind: 'existing', id: m.id } : { kind: 'new' }] })))
+    const names = [...new Set([...parsed.exerciseNames, ...parsed.allWorkouts.flatMap(w => w.exercises.map(e => e.name))])]
+    setMap(Object.fromEntries(names.map(n => { const m = matchExercise(n, all); return [n, m ? { kind: 'existing', id: m.id } : { kind: 'new' }] })))
+    // the five most recently used routines are ticked to start with
+    setPick(Object.fromEntries(strongRoutines(parsed).map((r, i) => [r.key, { on: i < 5, name: r.suggestedName }])))
   }
-  const matched = useMemo(() => p ? p.exerciseNames.filter(n => map[n]?.kind === 'existing').length : 0, [p, map])
+  const chosen = routines.filter(r => pick[r.key]?.on).map(r => ({ routine: r, name: pick[r.key].name }))
+  const chosenNames = chosen.map(c => c.name.trim().toLowerCase())
+  const problem = (r: StrongRoutine) => {
+    const n = (pick[r.key]?.name ?? '').trim().toLowerCase()
+    if (!pick[r.key]?.on) return undefined
+    if (!n) return 'Needs a name'
+    if (existingNames.has(n)) return 'You already have a routine with this name'
+    if (chosenNames.filter(x => x === n).length > 1) return 'Two ticked routines have this name'
+    return undefined
+  }
+  const routineNames = [...new Set(chosen.flatMap(c => c.routine.latest.exercises.map(e => e.name)))]
+  const historyMatched = useMemo(() => p ? p.exerciseNames.filter(n => map[n]?.kind === 'existing').length : 0, [p, map])
 
   if (done) return (
     <div className="page">
       <Head title="Strong import" to="/profile/data/import" />
-      <div className="card"><h3>Import complete</h3>
-        <p>Added {done.workouts} workouts with {done.sets} sets{done.newExercises ? `, and ${done.newExercises} new exercises under their Strong names` : ''}.{done.skippedDuplicates ? ` Skipped ${done.skippedDuplicates} workouts that were already here.` : ''}</p>
+      {done.kind === 'routines' ? <div className="card"><h3>Routines added</h3>
+        <p>Added {pl(done.counts.routines, 'routine')}: {done.names?.join(', ')}. {done.counts.newExercises ? `${pl(done.counts.newExercises, 'exercise')} that had no reliable match ${done.counts.newExercises === 1 ? 'was' : 'were'} added under ${done.counts.newExercises === 1 ? 'its' : 'their'} Strong name.` : ''}</p>
+        <p className="small muted">They’re in Workouts under your routines. No programme was started and your schedule wasn’t changed. You can undo this from Your data → Import.</p>
+        <div className="grid2"><button className="btn primary" onClick={() => nav('/workout')}>Open Workouts</button><button className="btn" onClick={() => { setDone(undefined) }}>Back to the file</button></div>
+      </div> : <div className="card"><h3>Import complete</h3>
+        <p>Added {done.counts.workouts} workouts with {done.counts.sets} sets{done.counts.newExercises ? `, and ${done.counts.newExercises} new exercises under their Strong names` : ''}.{done.counts.skippedDuplicates ? ` Skipped ${done.counts.skippedDuplicates} workouts that were already here.` : ''}</p>
         <p className="small muted">Imported workouts count towards your records, charts and history. You can rename or edit the new exercises in the exercise library, or undo the whole import from Your data → Import.</p>
         <div className="grid2"><button className="btn primary" onClick={() => nav('/workout/history')}>See history</button><button className="btn" onClick={() => nav('/profile/data/import')}>Done</button></div>
-      </div>
+      </div>}
     </div>
   )
 
@@ -134,7 +180,7 @@ function StrongImport() {
           <li>Come back here and choose that file.</li>
         </ol>
         <FilePick accept=".csv,text/csv,text/plain" onFiles={f => load(f[0])} label="Choose Strong CSV" />
-        <p className="tiny faint">The file is read on this device only. Menu names in Strong can change between versions.</p>
+        <p className="tiny faint">The file is read on this device only. You can rebuild your routines from it, import your workout history, or both. Menu names in Strong can change between versions.</p>
       </div>}
       {p && <>
         <div className="card">
@@ -142,42 +188,83 @@ function StrongImport() {
           {p.workouts.length ? <>
             <dl className="kv">
               <dt>Workouts</dt><dd>{p.counts.workouts}</dd>
+              <dt>Routines (by name)</dt><dd>{routines.length}</dd>
               <dt>Sets</dt><dd>{p.counts.sets}</dd>
               <dt>Exercises</dt><dd>{p.counts.exercises}</dd>
               <dt>Dates</dt><dd>{range(p.workouts.map(w => w.date))}</dd>
-              {dups.size > 0 && <><dt>Already in the app</dt><dd>{dups.size} (will be skipped)</dd></>}
-              {p.skipped.restTimers > 0 && <><dt>Rest timer rows</dt><dd>{p.skipped.restTimers} (not needed)</dd></>}
             </dl>
             <Seg label="Weights in this file are in" value={unit} onChange={setUnit} options={[{ value: 'kg', label: 'kg' }, { value: 'lb', label: 'lb' }]} />
             <p className="tiny faint">{p.unit === 'unknown' ? 'The file doesn\'t say which unit it uses: pick the one Strong was set to.' : `The file says ${p.unit}.`} Example: first set {p.workouts[0].exercises[0].sets[0].weight} {unit}{unit === 'lb' ? ` = ${(p.workouts[0].exercises[0].sets[0].weight * 0.45359237).toFixed(1)} kg` : ''}.</p>
+            <Seg label="What to import" value={mode} onChange={setMode} options={[{ value: 'routines', label: 'Routines' }, { value: 'history', label: 'Workout history' }]} />
           </> : <p className="small">Nothing to import from this file.</p>}
         </div>
         <Issues items={p.issues} />
-        {p.workouts.length > 0 && <div className="card">
-          <h3>Match exercises</h3>
-          <p className="small muted">{matched} of {p.exerciseNames.length} matched to exercises in this app. Unmatched ones are added as your own exercises, keeping their Strong names. Check the suggestions and change any that are wrong.</p>
-          <div className="list">
-            {p.exerciseNames.map(n => {
-              const c = map[n]
-              return <label key={n} className="li tight" style={{ padding: '8px 0', display: 'grid', gap: 4 }}>
-                <span className="title small">{n}</span>
-                <select className="input" aria-label={`Match for ${n}`} value={c?.kind === 'existing' ? c.id : ''} onChange={e => setMap(m => ({ ...m, [n]: e.target.value ? { kind: 'existing', id: e.target.value } : { kind: 'new' } }))}>
-                  <option value="">Add as new exercise: "{n}"</option>
-                  {lib?.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                </select>
-              </label>
-            })}
+
+        {p.workouts.length > 0 && mode === 'routines' && <>
+          <div className="card">
+            <h3>Routines</h3>
+            <p className="small muted">Each routine is rebuilt from the most recent time you did it: same exercises in the same order, with that session’s sets, reps, weights, set types, rest and notes. Repeats of the same workout are counted, not duplicated. Tick the ones you want and check the names.</p>
+            <div className="list">{routines.map(r => {
+              const st = pick[r.key] ?? { on: false, name: r.suggestedName }
+              const err = problem(r)
+              const w = r.latest
+              return <div key={r.key} className="li tight" style={{ padding: '10px 0', display: 'grid', gap: 6 }} data-routine={r.sourceName}>
+                <label className="row" style={{ gap: 8, alignItems: 'center' }}>
+                  <input type="checkbox" checked={st.on} aria-label={`Import ${r.sourceName}`} onChange={e => setPick(x => ({ ...x, [r.key]: { ...st, on: e.target.checked } }))} />
+                  <input className="input grow" aria-label={`Routine name for ${r.sourceName}`} value={st.name} onChange={e => setPick(x => ({ ...x, [r.key]: { ...st, name: e.target.value } }))} />
+                </label>
+                <span className="tiny muted">Strong: “{r.sourceName}” · done {pl(r.sessions, 'time')} · last {fmtDate(w.date)} {w.time} · {pl(w.exercises.length, 'exercise')}</span>
+                {err && <span className="tiny" style={{ color: 'var(--danger, #c0392b)' }} role="alert">{err}</span>}
+                <button className="btn sm ghost" aria-expanded={open === r.key} onClick={() => setOpen(open === r.key ? undefined : r.key)}>{open === r.key ? 'Hide' : 'Preview'} exercises</button>
+                {open === r.key && <ol className="small" style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6 }} aria-label={`Exercises in ${r.sourceName}`}>
+                  {w.exercises.map(e => <li key={e.name}><b>{e.name}</b>{map[e.name]?.kind === 'existing' ? <span className="muted"> → {lib.get((map[e.name] as { id: string }).id)?.name}</span> : <span className="muted"> → new exercise</span>}
+                    <div className="tiny">{pl(e.sets.length, 'set')}: {e.sets.map(s => setLabel(s, unit)).join(', ')} · rest {e.restSec ? `${Math.round(e.restSec / 15) / 4} min` : 'default'}</div>
+                    {e.sets.some(s => s.note) && <div className="tiny muted">Notes: {[...new Set(e.sets.map(s => s.note).filter(Boolean))].join(' · ')}</div>}
+                  </li>)}
+                </ol>}
+              </div>
+            })}</div>
           </div>
-        </div>}
-        <div className="grid2">
-          <button className="btn" onClick={() => setP(undefined)}>Choose another file</button>
-          <button className="btn primary" disabled={busy || p.workouts.length - dups.size <= 0} onClick={async () => {
-            setBusy(true)
-            try { const b = await applyStrong(p, { fileName: file ?? 'strong.csv', unit, mapping: map, skip: dups }); haptic('success'); setDone(b.counts) }
-            catch (e) { toast(`Import failed, nothing was saved: ${(e as Error).message}`) }
-            finally { setBusy(false) }
-          }}>Import {Math.max(0, p.workouts.length - dups.size)} workouts</button>
-        </div>
+          {chosen.length > 0 && <div className="card">
+            <h3>Match exercises</h3>
+            <p className="small muted">{routineNames.filter(n => map[n]?.kind === 'existing').length} of {routineNames.length} matched to exercises in this app. Names with no reliable match keep their Strong name as your own exercise.</p>
+            <div className="list">{routineNames.map(n => <MatchRow key={n} name={n} choice={map[n]} lib={lib} onChange={c => setMap(m => ({ ...m, [n]: c }))} />)}</div>
+          </div>}
+          <div className="grid2">
+            <button className="btn" onClick={() => setP(undefined)}>Choose another file</button>
+            <button className="btn primary" disabled={busy || !chosen.length || routines.some(r => !!problem(r))} onClick={async () => {
+              setBusy(true)
+              try { const b = await applyStrongRoutines({ fileName: file ?? 'strong.csv', unit, mapping: map, chosen }); haptic('success'); setDone({ kind: 'routines', counts: b.counts, names: chosen.map(c => c.name.trim()) }) }
+              catch (e) { toast(`Nothing was saved: ${(e as Error).message}`) }
+              finally { setBusy(false) }
+            }}>Create {pl(chosen.length, 'routine')}</button>
+          </div>
+        </>}
+
+        {p.workouts.length > 0 && mode === 'history' && <>
+          <div className="card">
+            <h3>Workout history</h3>
+            <dl className="kv">
+              <dt>Workouts</dt><dd>{p.counts.workouts}</dd>
+              {dups.size > 0 && <><dt>Already in the app</dt><dd>{dups.size} (will be skipped)</dd></>}
+              {p.skipped.restTimers > 0 && <><dt>Rest timer rows</dt><dd>{p.skipped.restTimers} (used for rest times)</dd></>}
+            </dl>
+          </div>
+          <div className="card">
+            <h3>Match exercises</h3>
+            <p className="small muted">{historyMatched} of {p.exerciseNames.length} matched to exercises in this app. Unmatched ones are added as your own exercises, keeping their Strong names. Check the suggestions and change any that are wrong.</p>
+            <div className="list">{p.exerciseNames.map(n => <MatchRow key={n} name={n} choice={map[n]} lib={lib} onChange={c => setMap(m => ({ ...m, [n]: c }))} />)}</div>
+          </div>
+          <div className="grid2">
+            <button className="btn" onClick={() => setP(undefined)}>Choose another file</button>
+            <button className="btn primary" disabled={busy || p.workouts.length - dups.size <= 0} onClick={async () => {
+              setBusy(true)
+              try { const b = await applyStrong(p, { fileName: file ?? 'strong.csv', unit, mapping: map, skip: dups }); haptic('success'); setDone({ kind: 'history', counts: b.counts }) }
+              catch (e) { toast(`Import failed, nothing was saved: ${(e as Error).message}`) }
+              finally { setBusy(false) }
+            }}>Import {Math.max(0, p.workouts.length - dups.size)} workouts</button>
+          </div>
+        </>}
       </>}
     </div>
   )

@@ -12,7 +12,7 @@ const FIGURE_FIX: Record<string, string> = { 'landmine-press': 'ohp', 'db-pullov
 
 /** Built-in ids that duplicated another built-in and are no longer offered. Rows already on a device
  * stay if any workout or routine uses them, so history still resolves. */
-export const RETIRED_EXERCISES: Record<string, string> = { 'walking-lunge': 'lunge' }
+export const RETIRED_EXERCISES: Record<string, string> = { 'walking-lunge': 'lunge', 'machine-preacher-curl': 'preacher-curl' }
 
 /** Every built-in exercise: the original set plus the Phase 3 additions (ids never collide). */
 export const ALL_EXERCISES: Exercise[] = (() => {
