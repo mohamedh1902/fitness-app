@@ -12,6 +12,7 @@ export async function open({ dir = '/tmp/shots', width = 390, height = 844 } = {
   const shot = async name => { await page.waitForTimeout(300); await page.screenshot({ path: `${dir}/${String(++n).padStart(2, '0')}-${name}.png` }) }
   const results = []
   const step = async (name, fn) => {
+    if (process.env.E2E_VERBOSE) console.log("step:", name)
     try { await fn(); results.push(`PASS ${name}`) }
     catch (e) { results.push(`FAIL ${name}: ${e.message.split('\n')[0]}`); await shot('FAIL-' + name.replace(/\W+/g, '_')) }
   }

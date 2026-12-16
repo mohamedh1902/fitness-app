@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { Route, Routes, useNavigate } from 'react-router-dom'
+import { Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { CalendarDays, ChefHat, ChevronLeft, ChevronRight, Copy, MoreHorizontal, Plus, Save, Trash2, Ban } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db } from '../../db/db'
-import { copyEntries, deleteEntries, saveMeal, updateEntry } from '../../db/repo'
+import { copyEntries, deleteEntries, logFood, saveMeal, updateEntry } from '../../db/repo'
 import { addDays, formatDay } from '../../core/dates'
 import { byMeal, sum } from '../../core/nutrition'
 import { MEAL_SLOTS, type FoodEntry, type FoodItem, type MealSlot } from '../../core/types'
@@ -39,6 +39,9 @@ function Diary() {
   const [mealMenu, setMealMenu] = useState<MealSlot | null>(null)
   const [dayMenu, setDayMenu] = useState(false)
   const [correcting, setCorrecting] = useState<FoodItem | null>(null)
+  const [sp, setSp] = useSearchParams()
+  const linkedId = sp.get('food')
+  const linked = useLiveQuery(async () => (linkedId ? (await db.foods.get(linkedId)) ?? null : null), [linkedId], null)
   const entries = useLiveQuery(() => db.entries.where('date').equals(date).toArray(), [date], [])
   const excluded = useLiveQuery(async () => (await db.dayStatus.get(date))?.excluded ?? false, [date], false)
   const meals = byMeal(entries)
@@ -116,6 +119,7 @@ function Diary() {
       {editing && (
         <EntryEditor entry={editing} onClose={() => setEditing(null)} onCorrect={f => { setEditing(null); setCorrecting(f) }} />
       )}
+      {linked && <FoodDetailSheet food={linked} mode="add" initial={{ date }} onClose={() => setSp({}, { replace: true })} onSubmit={async r => { await logFood(r.food, r.serving, r.count, r.meal, r.date); haptic('success'); toast(`Added ${r.food.name}`, { undo: true }); setSp({}, { replace: true }) }} />}
       {correcting && <CustomFoodSheet seed={correcting} onClose={() => setCorrecting(null)} onSaved={() => setCorrecting(null)} />}
       {mealMenu && <MealMenu date={date} slot={mealMenu} entries={meals[mealMenu]} onClose={() => setMealMenu(null)} />}
       {dayMenu && (

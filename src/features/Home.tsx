@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Activity, Check, Droplet, Dumbbell, HeartPulse, Moon, Plus, Scale, Settings2, Footprints, Minus, Pencil } from 'lucide-react'
+import { Activity, Check, Droplet, Dumbbell, HeartPulse, Moon, Plus, Scale, Settings2, Footprints, Minus, Pencil, Search as SearchIcon } from 'lucide-react'
 import { useApp } from '../app/ctx'
 import { db } from '../db/db'
 import { saveSettings, startWorkout } from '../db/repo'
@@ -19,7 +19,7 @@ export function Home() {
   const { profile, today, targets, settings, prefs } = useApp()
   const nav = useNavigate()
   const [sheet, setSheet] = useState<'weight' | 'steps' | 'checkin' | null>(null)
-  const [action, setAction] = useState<Exclude<QuickActionId, 'water' | 'workout' | 'coach'> | null>(null)
+  const [action, setAction] = useState<Exclude<QuickActionId, 'water' | 'workout' | 'coach' | 'search'> | null>(null)
   const [editing, setEditing] = useState(false)
   const instant = useInstantAction()
   const dash = prefs.dashboard
@@ -172,7 +172,7 @@ export function Home() {
   }
 
   const visible = settings.dashboardCards.filter(c => c.visible && cards[c.id])
-  const runAction = (id: QuickActionId) => { haptic('light'); if (!instant(id)) setAction(id as Exclude<QuickActionId, 'water' | 'workout' | 'coach'>) }
+  const runAction = (id: QuickActionId) => { haptic('light'); if (!instant(id)) setAction(id as Exclude<QuickActionId, 'water' | 'workout' | 'coach' | 'search'>) }
   return (
     <div className="page">
       <header className="pagehead">
@@ -180,6 +180,7 @@ export function Home() {
         {editing
           ? <button className="btn sm primary" onClick={() => { haptic('success'); setEditing(false) }}><Check size={16} /> Done</button>
           : <div className="row" style={{ gap: 4 }}>
+              <button className="iconbtn" aria-label="Search" onClick={() => { haptic('light'); window.dispatchEvent(new Event('open-search')) }}><SearchIcon size={20} /></button>
               <button className="iconbtn" aria-label="Edit dashboard" onClick={() => { haptic('light'); setEditing(true) }}><Pencil size={19} /></button>
               <button className="iconbtn" aria-label="Dashboard settings" onClick={() => nav('/profile/personalise/dashboard')}><Settings2 size={20} /></button>
             </div>}

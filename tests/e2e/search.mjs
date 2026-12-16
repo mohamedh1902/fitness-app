@@ -1,0 +1,40 @@
+// Global search and in-app reminders.
+import { open, onboard, URL } from './lib.mjs'
+const { browser, page, errs, step, results } = await open()
+await onboard(page)
+await step('search finds exercises and settings and navigates', async () => {
+  await page.goto(URL + '#/'); await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByLabel('Search the app').fill('squat')
+  await page.getByRole('button', { name: /Back squat \(barbell\)/ }).click()
+  await page.getByRole('img', { name: /Illustration of Back squat/ }).waitFor()
+  await page.getByRole('button', { name: 'Quick add' }).click()
+  await page.getByRole('button', { name: /^Search/ }).click()
+  await page.getByLabel('Search the app').fill('dark mode')
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.waitForURL(/appearance/)
+  await page.getByRole('button', { name: 'Search' }).count()
+})
+await step('search finds a logged food and opens it to log', async () => {
+  await page.evaluate(async () => { const r = indexedDB.open('fitness-app'); const db = await new Promise(res => { r.onsuccess = () => res(r.result) }); await new Promise(res => { const tx = db.transaction('foods', 'readwrite'); tx.objectStore('foods').put({ id: 'f-test', name: 'Greek yoghurt 0%', source: 'custom', basis: 'g', per100: { kcal: 57, protein: 10, carbs: 4, fat: 0 }, servings: [{ label: '100 g', grams: 100 }], createdAt: 1, updatedAt: 2 }); tx.oncomplete = res }) })
+  await page.goto(URL + '#/'); await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByLabel('Search the app').fill('yoghurt')
+  await page.getByRole('button', { name: /Greek yoghurt 0%/ }).click()
+  await page.getByRole('dialog', { name: /Greek yoghurt/ }).waitFor()
+})
+await step('in-app reminder fires once when due', async () => {
+  await page.goto(URL + '#/profile/notifications'); await page.waitForTimeout(400)
+  await page.getByLabel('Maximum reminders per day').fill('5') // makes sure the settings row exists
+  await page.waitForTimeout(400)
+  await page.evaluate(async () => { const r = indexedDB.open('fitness-app'); const db = await new Promise(res => { r.onsuccess = () => res(r.result) }); await new Promise(res => { const st = db.transaction('settings', 'readwrite').objectStore('settings'); const g = st.get('settings'); g.onsuccess = () => { const s = g.result; s.notifications = { ...s.notifications, enabled: true, quietStart: '00:00', quietEnd: '00:00', categories: { ...s.notifications.categories, weighin: { on: true, time: '00:00' } } }; st.put(s).onsuccess = res } }) })
+  await page.evaluate(() => { localStorage.removeItem('reminders:' + new Date().toISOString().slice(0, 10)) })
+  // the onboarding weigh-in counts as today's, so delete it to make the reminder due
+  await page.evaluate(async () => { const r = indexedDB.open('fitness-app'); const db = await new Promise(res => { r.onsuccess = () => res(r.result) }); await new Promise(res => { const tx = db.transaction('weights', 'readwrite'); tx.objectStore('weights').clear(); tx.oncomplete = res }) })
+  await page.reload(); await page.waitForTimeout(500)
+  await page.getByText(/Morning weigh-in: Step on the scale/).waitFor({ timeout: 10000 })
+  await page.reload(); await page.waitForTimeout(6000)
+  if (await page.getByText(/Morning weigh-in: Step on the scale/).count()) throw new Error('fired twice')
+})
+console.log(results.join('\n'), errs)
+await browser.close()

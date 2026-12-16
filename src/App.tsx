@@ -1,3 +1,4 @@
+import { dueReminders, firedToday, gatherReminderData, markFired, notify } from './services/reminders'
 import { useEffect, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
 import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Dumbbell, Home as HomeIcon, LineChart, Plus, Sparkles, User, Utensils, Timer, Pause, Play, X } from 'lucide-react'
@@ -25,6 +26,7 @@ const LiveWorkout = lazy(loadLive)
 const Progress = lazy(loadProgress)
 const Profile = lazy(loadProfile)
 const Assistant = lazy(loadAssistant)
+const Search = lazy(() => import('./features/Search'))
 const QuickActions = lazy(loadQuick)
 const PRELOAD = [loadFood, loadWorkout, loadLive, loadProgress, loadProfile, loadAssistant, loadQuick]
 
@@ -114,12 +116,43 @@ function useHideOnScroll() {
   return away
 }
 
+/** Checks reminders every minute and when the app comes back to the foreground. */
+function useReminders() {
+  const { settings, profile, targets, today, toast } = useApp()
+  const nav = useNavigate()
+  const ref = useRef({ settings, profile, targets, today })
+  ref.current = { settings, profile, targets, today }
+  useEffect(() => {
+    if (!settings.notifications.enabled) return
+    let busy = false
+    const check = async () => {
+      if (busy) return; busy = true
+      try {
+        const { settings: s, profile: p, targets: t, today: d } = ref.current
+        const due = dueReminders(s, p, t, await gatherReminderData(d), firedToday(d))
+        for (const r of due) {
+          if (await notify(r)) { markFired(d, r.key); continue }
+          if (document.visibilityState === 'visible') { markFired(d, r.key); toast(`${r.title}: ${r.body}`, { undo: false }); break }
+        }
+      } finally { busy = false }
+    }
+    const id = window.setInterval(check, 60_000)
+    const vis = () => { void check() }
+    document.addEventListener('visibilitychange', vis)
+    const first = window.setTimeout(check, 4000)
+    return () => { clearInterval(id); clearTimeout(first); document.removeEventListener('visibilitychange', vis) }
+  }, [settings.notifications.enabled, toast, nav])
+}
+
 function Shell() {
   const { profile, prefs } = useApp()
   const [chat, setChat] = useState<'closed' | 'open' | 'min'>('closed')
   const fabHidden = useHideOnScroll()
+  useReminders()
   useEffect(() => { const o = () => setChat('open'); window.addEventListener('open-coach', o); return () => window.removeEventListener('open-coach', o) }, [])
   const [quick, setQuick] = useState(false)
+  const [search, setSearch] = useState(false)
+  useEffect(() => { const o = () => setSearch(true); window.addEventListener('open-search', o); return () => window.removeEventListener('open-search', o) }, [])
   const loc = useLocation()
   const nav = useNavigate()
   usePreload(PRELOAD)
@@ -151,6 +184,7 @@ function Shell() {
       <Suspense fallback={null}>
         {chat !== 'closed' && <div hidden={chat === 'min' && loc.pathname.startsWith('/live')}><Assistant path={loc.pathname} minimised={chat === 'min'} onClose={() => setChat('closed')} onMinimise={() => setChat('min')} onRestore={() => setChat('open')} /></div>}
         {quick && <QuickActions onClose={() => setQuick(false)} />}
+        {search && <Search onClose={() => setSearch(false)} />}
       </Suspense>
       <LiveBanner />
       <RestBar />

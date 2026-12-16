@@ -324,7 +324,7 @@ function Notifications() {
           if (e.target.checked && typeof Notification !== 'undefined' && Notification.permission === 'default') { const r = await Notification.requestPermission(); setPerm(r); if (r !== 'granted') { toast('Notifications were not allowed'); return } }
           save({ enabled: e.target.checked })
         }} /></label>
-        <p className="tiny muted">Permission: {perm}. In the web version reminders fire while the app is open or installed to your Home Screen (iOS 16.4+). The native build uses system notifications that arrive even when the app is closed.</p>
+        <p className="tiny muted">Permission: {perm}. Reminders are checked while the app is open, and when you come back to it. If it's in the background and notifications are allowed (iPhone: add the app to your Home Screen first), they appear as notifications; otherwise they show inside the app. A web app can't wake itself when fully closed: that needs a push server or the native app build. Reminders only fire when something is still to do, for example the weigh-in reminder stops once you've weighed in.</p>
         <div className="grid2"><Field label="Quiet from"><input className="input" type="time" value={n.quietStart} onChange={e => save({ quietStart: e.target.value })} /></Field><Field label="Quiet until"><input className="input" type="time" value={n.quietEnd} onChange={e => save({ quietEnd: e.target.value })} /></Field></div>
         <NumInput label="Maximum reminders per day" value={n.maxPerDay} onChange={v => v && save({ maxPerDay: v })} min={1} max={20} />
       </div>
