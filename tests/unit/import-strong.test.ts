@@ -66,6 +66,9 @@ describe('Strong CSV', () => {
     expect(matchExercise('Pull Up', EXERCISES)?.id).toBe('pull-up')
     expect(matchExercise('Lateral Raise (Dumbbell)', EXERCISES)?.id).toBe('lateral-raise')
     expect(matchExercise('Zercher Thingy', EXERCISES)).toBeUndefined()
+    // a loose match never drops a position the name mentions
+    expect(matchExercise('Incline Bench Press (Smith Machine)', EXERCISES)?.id).toBe('smith-incline-press')
+    expect(matchExercise('Incline Smith Bench Press', EXERCISES.filter(e => e.id !== 'smith-incline-press'))?.id).not.toBe('smith-bench-press')
   })
 })
 

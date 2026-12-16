@@ -127,7 +127,7 @@ const ALIAS: Record<string, string> = {
   'lateral raise dumbbell': 'lateral-raise', 'lateral raise cable': 'cable-lateral-raise', 'lateral raise machine': 'machine-lateral-raise', 'reverse fly dumbbell': 'db-rear-delt-fly', 'reverse fly machine': 'rear-delt-fly',
   'face pull cable': 'face-pull', 'shrug dumbbell': 'shrug', 'shrug barbell': 'barbell-shrug', 'leg press': 'leg-press', 'leg press machine': 'leg-press', 'leg extension machine': 'leg-extension',
   'lying leg curl machine': 'leg-curl', 'seated leg curl machine': 'seated-leg-curl', 'romanian deadlift barbell': 'rdl', 'romanian deadlift dumbbell': 'db-rdl', 'hip thrust barbell': 'hip-thrust',
-  'glute bridge': 'glute-bridge', 'incline bench press barbell': 'incline-bench-press', 'incline bench press dumbbell': 'incline-db-press', 'bench press dumbbell': 'db-bench-press',
+  'glute bridge': 'glute-bridge', 'incline bench press barbell': 'incline-bench-press', 'incline bench press smith machine': 'smith-incline-press', 'incline bench press dumbbell': 'incline-db-press', 'bench press dumbbell': 'db-bench-press',
   'shoulder press dumbbell': 'db-shoulder-press', 'seated overhead press dumbbell': 'db-shoulder-press', 'shoulder press machine': 'machine-shoulder-press', 'chest press machine': 'machine-chest-press',
   'cable crossover': 'cable-fly', 'chest fly dumbbell': 'db-fly', 'chest fly machine': 'pec-deck', 'standing calf raise machine': 'standing-calf-raise', 'standing calf raise dumbbell': 'standing-calf-raise',
   'seated calf raise machine': 'seated-calf-raise', 'goblet squat kettlebell': 'goblet-squat', 'goblet squat dumbbell': 'goblet-squat', 'front squat barbell': 'front-squat', 'hack squat': 'hack-squat',
@@ -141,6 +141,7 @@ const ALIAS: Record<string, string> = {
 export const normName = (s: string) => s.toLowerCase().replace(/[()\-–,/]/g, ' ').replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim()
 const STOP = new Set(['the', 'a', 'with', 'on', 'of'])
 const EQUIP_WORDS = new Set(['cable', 'dumbbell', 'barbell', 'machine', 'smith', 'band', 'kettlebell', 'plate', 'loaded', 'ez', 'bar', 'trap', 'landmine', 'suspension', 'ball', 'lying', 'seated', 'standing', 'kneeling', 'incline', 'decline'])
+const POSITION_WORDS = new Set(['incline', 'decline', 'seated', 'standing', 'lying', 'kneeling', 'single', 'one'])
 const tokens = (s: string) => new Set(normName(s).split(' ').filter(t => t && !STOP.has(t)).map(t => t.replace(/s$/, '')))
 
 export interface Match { id: string; how: 'name' | 'alias' | 'similar' }
@@ -161,6 +162,8 @@ export function matchExercise(name: string, lib: Exercise[]): Match | undefined 
     const b = tokens(e.name)
     // a loose match must not add equipment or a position the original name doesn't mention (a "chest fly" isn't a "cable fly")
     if ([...b].some(t => EQUIP_WORDS.has(t) && !a.has(t))) continue
+    // nor drop a position the original does mention ("Incline bench press (Smith)" isn't the flat one)
+    if ([...a].some(t => POSITION_WORDS.has(t) && !b.has(t))) continue
     const inter = [...a].filter(t => b.has(t)).length
     const score = inter / (a.size + b.size - inter)
     if (!best || score > best.score) best = { id: e.id, score }
