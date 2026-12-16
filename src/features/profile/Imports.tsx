@@ -130,6 +130,8 @@ function StrongImport() {
   const [pick, setPick] = useState<Record<string, { on: boolean; name: string }>>({})
   const [open, setOpen] = useState<string>()
   const existingNames = useLiveQuery(async () => new Set((await db.templates.toArray()).map(t => t.name.trim().toLowerCase())), [], new Set<string>())
+  // routines already imported from this Strong workout (their notes say where they came from), by Strong name
+  const alreadyFrom = useLiveQuery(async () => new Map((await db.templates.toArray()).flatMap(t => { const m = t.source === 'strong' ? /^From Strong: “([^”]+)”/.exec(t.notes ?? '') : null; return m ? [[m[1], t.name] as const] : [] })), [], new Map<string, string>())
 
   const load = async (f: File) => {
     const parsed = parseStrong(await f.text())
@@ -139,8 +141,12 @@ function StrongImport() {
     const all = await db.exercises.toArray()
     const names = [...new Set([...parsed.exerciseNames, ...parsed.allWorkouts.flatMap(w => w.exercises.map(e => e.name))])]
     setMap(Object.fromEntries(names.map(n => { const m = matchExercise(n, all); return [n, m ? { kind: 'existing', id: m.id } : { kind: 'new' }] })))
-    // the five most recently used routines are ticked to start with
-    setPick(Object.fromEntries(strongRoutines(parsed).map((r, i) => [r.key, { on: i < 5, name: r.suggestedName }])))
+    // the five most recently used routines are ticked to start with, except ones already imported or whose
+    // name is already taken: re-importing a file adds only what's missing and never duplicates a routine
+    const tpls = await db.templates.toArray()
+    const taken = new Set(tpls.map(t => t.name.trim().toLowerCase()))
+    const from = new Set(tpls.flatMap(t => { const m = t.source === 'strong' ? /^From Strong: “([^”]+)”/.exec(t.notes ?? '') : null; return m ? [m[1]] : [] }))
+    setPick(Object.fromEntries(strongRoutines(parsed).map((r, i) => [r.key, { on: i < 5 && !from.has(r.sourceName) && !taken.has(r.suggestedName.trim().toLowerCase()), name: r.suggestedName }])))
   }
   const chosen = routines.filter(r => pick[r.key]?.on).map(r => ({ routine: r, name: pick[r.key].name }))
   const chosenNames = chosen.map(c => c.name.trim().toLowerCase())
@@ -214,6 +220,7 @@ function StrongImport() {
                   <input type="checkbox" checked={st.on} aria-label={`Import ${r.sourceName}`} onChange={e => setPick(x => ({ ...x, [r.key]: { ...st, on: e.target.checked } }))} />
                   <input className="input grow" aria-label={`Routine name for ${r.sourceName}`} value={st.name} onChange={e => setPick(x => ({ ...x, [r.key]: { ...st, name: e.target.value } }))} />
                 </label>
+                {alreadyFrom.has(r.sourceName) && <span className="tiny" data-testid="already-imported">Already in your routines as “{alreadyFrom.get(r.sourceName)}”</span>}
                 <span className="tiny muted">Strong: “{r.sourceName}” · done {pl(r.sessions, 'time')} · last {fmtDate(w.date)} {w.time} · {pl(w.exercises.length, 'exercise')}</span>
                 {err && <span className="tiny" style={{ color: 'var(--danger, #c0392b)' }} role="alert">{err}</span>}
                 <button className="btn sm ghost" aria-expanded={open === r.key} onClick={() => setOpen(open === r.key ? undefined : r.key)}>{open === r.key ? 'Hide' : 'Preview'} exercises</button>

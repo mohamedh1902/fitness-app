@@ -47,8 +47,12 @@ await step('Strong routines: preview, rename check and create', async () => {
 await step('Strong routines: a second run flags the existing names', async () => {
   await page.goto(URL + '#/profile/data/import/strong'); await page.waitForTimeout(400)
   await page.getByTestId('import-file').setInputFiles('/tmp/imp/strong-routines.csv')
+  // already imported: shown as such and left unticked, so nothing is duplicated
+  await page.getByTestId('already-imported').first().waitFor()
+  if (await page.getByTestId('already-imported').count() !== 2) throw new Error('both should be marked as already imported')
+  if (await page.getByLabel('Import Push/Pull Day 1').isChecked() || await page.getByLabel('Import Lower').isChecked()) throw new Error('existing routines ticked')
+  await page.getByLabel('Import Lower').check()
   await page.getByText('You already have a routine with this name').first().waitFor()
-  if (!(await page.getByRole('button', { name: 'Create 2 routines' }).isDisabled())) throw new Error('should be disabled')
   const n = await page.evaluate(async () => { const r = indexedDB.open('fitness-app'); const db = await new Promise(res => { r.onsuccess = () => res(r.result) }); return await new Promise(res => { const q = db.transaction('programmes').objectStore('programmes').count(); q.onsuccess = () => res(q.result) }) })
   if (n !== 0) throw new Error('a programme was created')
 })

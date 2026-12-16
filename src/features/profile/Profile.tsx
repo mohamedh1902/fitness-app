@@ -10,7 +10,7 @@ import { ExerciseLibrarySettings, PrivacyPage } from './MoreSettings'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { clearProblems, onProblems, problems } from '../../services/errors'
 import { backupFile, listBackups, restoreBackup, takeBackup } from '../../services/backups'
-import { BarChart3, Bell, BookOpen, Brain, ChevronLeft, ChevronRight, Database, Dumbbell, Flame, Info, LayoutGrid, Navigation, Palette, Link as LinkIcon, Pill, Settings, Shield, Target, User, Check, Trash2, Plus, Upload, UserRound, Utensils } from 'lucide-react'
+import { BarChart3, Bell, BookOpen, Brain, ChevronLeft, ChevronRight, Database, Dumbbell, Flame, Info, LayoutGrid, Navigation, Palette, Link as LinkIcon, Pill, Settings, Shield, Target, User, Check, Trash2, Plus, Upload, RotateCcw, UserRound, Utensils } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
 import { csvOf, deleteEverything, diaryCsv, exportAll, importAll, intakeDays, saveProfile, saveSettings } from '../../db/repo'
@@ -431,6 +431,7 @@ function DataPage() {
         {text && <><textarea className="input" readOnly value={text.slice(0, 200000)} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12, minHeight: 140 }} aria-label="Exported data" /><button className="btn sm" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast('Copy not allowed here'))}>Copy</button></>}
       </div>
       <button className="card li" style={{ padding: 16 }} onClick={() => nav('/profile/data/import')}><span className="icon-badge"><Upload size={18} /></span><span className="main"><span className="title">Import from Strong or MyFitnessPal</span><span className="meta">Workouts, food diary, weight and measurements. Preview first, undo any time.</span></span><ChevronRight size={18} className="faint" /></button>
+      <button className="card li" style={{ padding: 16 }} onClick={() => nav('/workout/recover')}><span className="icon-badge"><RotateCcw size={18} /></span><span className="main"><span className="title">Find missing routines</span><span className="meta">Bring back a routine from a backup or your account.</span></span><ChevronRight size={18} className="faint" /></button>
       <Backups download={download} />
       <ProblemLog />
       <div className="card">

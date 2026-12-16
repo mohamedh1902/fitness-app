@@ -358,6 +358,23 @@ export async function deleteSession(id: string) {
   await db.sessions.delete(id)
 }
 
+/** Delete a routine: undoable (Undo on the toast, or Workouts > Missing routines from a backup). Programme days
+ * that used it become rest days (undo brings the routine back, not those days). */
+export async function deleteTemplate(id: string) {
+  const t = await db.templates.get(id)
+  if (!t) return
+  const programmes = await db.programmes.toArray()
+  const touched = programmes.filter(p => Object.values(p.schedule).includes(id) || p.days?.includes(id))
+  await db.transaction('rw', db.templates, db.programmes, db.undo, async () => {
+    await pushUndo({ label: `Deleted ${t.name}`, table: 'templates', rows: [t], op: 'delete' })
+    await db.templates.delete(id)
+    for (const p of touched) {
+      const schedule = Object.fromEntries(Object.entries(p.schedule).map(([k, v]) => [k, v === id ? undefined : v]))
+      await db.programmes.put({ ...p, schedule, days: p.days?.filter(x => x !== id) })
+    }
+  })
+}
+
 export async function duplicateTemplate(id: string) {
   const t = await db.templates.get(id)
   if (!t) return

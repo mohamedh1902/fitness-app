@@ -4,7 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Archive, ArchiveRestore, BarChart3, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Dumbbell, History, MoreHorizontal, Pause, Pencil, Play, Plus, Settings2, Star, Trash2, Trophy } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
-import { duplicateTemplate, startWorkout } from '../../db/repo'
+import { deleteTemplate, duplicateTemplate, startWorkout } from '../../db/repo'
+import { missingImportedRoutineIds } from '../../services/recoverRoutines'
 import { addDays, formatDay, startOfWeek, type DateKey } from '../../core/dates'
 import { detectPrs, muscleSets, sessionStats, trainingInsights, weeklyVolumeSeries } from '../../core/workout'
 import { pauseProgramme, programmeProgress, resumeProgramme } from '../../core/programme'
@@ -48,6 +49,8 @@ export default function WorkoutHome() {
   const [day, setDay] = useState(today)
   const [menu, setMenu] = useState<WorkoutTemplate | null>(null)
   const [del, setDel] = useState<WorkoutTemplate | null>(null)
+  // routines an import added that aren't here any more (deleted, or never reached this device)
+  const missingImported = useLiveQuery(() => missingImportedRoutineIds(), [templates.length], [] as string[])
   const tplById = useMemo(() => new Map(templates.map(t => [t.id, t])), [templates])
   const byDate = useMemo(() => { const m = new Map<string, WorkoutSession[]>(); for (const s of sessions) m.set(s.date, [...(m.get(s.date) ?? []), s]); return m }, [sessions])
 
@@ -65,6 +68,7 @@ export default function WorkoutHome() {
     programme: () => <ActiveProgramme p={programme} sessions={sessions} templates={tplById} today={today} />,
     workouts: () => <>
       <div className="row wrap"><button className="btn sm" onClick={() => nav('/workout/routine/new')}><Plus size={16} /> New workout</button><StarterTemplates label="Templates" /></div>
+      {missingImported.length > 0 && <button className="note row between" style={{ width: '100%', textAlign: 'left', border: 0, cursor: 'pointer' }} onClick={() => nav('/workout/recover')} data-testid="missing-banner"><span>{missingImported.length === 1 ? 'A routine from one of your imports is missing.' : `${missingImported.length} routines from your imports are missing.`} Find and restore</span><ChevronRight size={16} /></button>}
       {templates.length ? <div className="stack" style={{ gap: 8 }}>{templates.map(t => (
         <SwipeRow key={t.id} className="swipe-card" more={false} label={t.name} actions={[
           { label: 'Edit', icon: <Pencil size={18} />, tone: 'neutral', onAction: () => nav(`/workout/routine/${t.id}`) },
@@ -148,13 +152,9 @@ export default function WorkoutHome() {
         </div>
       </Sheet>}
       {del && <Confirm title={`Delete ${del.name}?`} body="Past workouts are kept. Programme days that used it become rest days." onConfirm={async () => {
-        await db.transaction('rw', db.templates, db.programmes, async () => {
-          await db.templates.delete(del.id)
-          for (const p of await db.programmes.toArray()) {
-            const schedule = Object.fromEntries(Object.entries(p.schedule).map(([k, v]) => [k, v === del.id ? undefined : v]))
-            await db.programmes.put({ ...p, schedule, days: p.days?.filter(x => x !== del.id) })
-          }
-        })
+        const name = del.name
+        await deleteTemplate(del.id)
+        toast(`Deleted ${name}`, { undo: true })
       }} onClose={() => setDel(null)} />}
     </div>
   )

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import RecoverRoutines from './RecoverRoutines'
 import { Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronDown, ChevronLeft, Copy, History, Link2, Pencil, Plus, Repeat, Trash2, Trophy } from 'lucide-react'
@@ -33,6 +34,7 @@ export default function Workout() {
       <Route path="library" element={<Library />} />
       <Route path="exercise/:id" element={<ExerciseDetail />} />
       <Route path="history" element={<HistoryList />} />
+      <Route path="recover" element={<RecoverRoutines />} />
       <Route path="figures" element={<FigureGallery />} />
       <Route path="figures3d" element={<Suspense fallback={null}><Figure3DGallery /></Suspense>} />
       <Route path="session/:id" element={<SessionDetail />} />
