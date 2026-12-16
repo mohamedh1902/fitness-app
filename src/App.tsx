@@ -5,6 +5,7 @@ import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-route
 import { MenuButton, SideMenu, useEdgeSwipe, useHold, useHomeSwipe } from './app/SideMenu'
 import { AuthScreen, DeviceConflict, useAuth } from './features/auth/AuthScreen'
 import { signOut } from './services/auth'
+import { ErrorBoundary } from './app/ErrorBoundary'
 import { adoptDevice, deviceStatusFor, onSyncChange, startSync, syncNow, syncState, wipeDeviceFor } from './services/sync'
 import { Dumbbell, Home as HomeIcon, LineChart, Plus, Sparkles, User, Utensils, Timer, Pause, Play, X } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -205,6 +206,7 @@ function Shell() {
   useHealthAutoSync()
   useTargetCelebrations()
   useClashNotice()
+  useEffect(() => { const t = setTimeout(() => void import('./services/backups').then(m => m.autoBackup()), 4000); return () => clearTimeout(t) }, [])
   useEffect(() => { const o = () => setChat('open'); window.addEventListener('open-coach', o); return () => window.removeEventListener('open-coach', o) }, [])
   const [quick, setQuick] = useState(false)
   const [menu, setMenu] = useState(false)
@@ -246,6 +248,7 @@ function Shell() {
     <div className={`app${desktop ? ' with-drawer' : ''}`} data-root={root ? '' : undefined}>
       <SideMenu open={menu} onClose={closeMenu} desktop={desktop} />
       {root && !desktop && <MenuButton onClick={() => setMenu(true)} />}
+      <ErrorBoundary resetKey={loc.pathname}>
       <Suspense fallback={<PageSkeleton />}>
         <RouteTransition>
         <Routes>
@@ -258,11 +261,14 @@ function Shell() {
         </Routes>
         </RouteTransition>
       </Suspense>
+      </ErrorBoundary>
+      <ErrorBoundary resetKey={String(quick) + chat + search}>
       <Suspense fallback={null}>
         {chat !== 'closed' && <div hidden={chat === 'min' && loc.pathname.startsWith('/live')}><Assistant path={loc.pathname} minimised={chat === 'min'} onClose={() => setChat('closed')} onMinimise={() => setChat('min')} onRestore={() => setChat('open')} /></div>}
         {quick && <QuickActions onClose={() => setQuick(false)} />}
         {search && <Search onClose={() => setSearch(false)} />}
       </Suspense>
+      </ErrorBoundary>
       <LiveBanner />
       <RestBar />
       {!loc.pathname.startsWith('/live') && chat !== 'min' && prefs.navigation.coachButton !== false && <button className={`fab${fabHidden ? ' away' : ''}`} aria-label="Open coach assistant" tabIndex={fabHidden ? -1 : 0} onClick={() => { haptic('light'); setChat('open') }}><Sparkles size={24} /></button>}

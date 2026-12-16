@@ -23,7 +23,7 @@ export interface ExerciseMedia {
 /** One completed import (Strong, MyFitnessPal...): lets the user see and undo exactly what it added. */
 export interface ImportBatch { id: string; source: 'strong' | 'mfp' | 'apple-health'; at: number; fileName: string; counts: Record<string, number>; ids: Record<string, string[]> }
 /** A full copy of the user's data kept on this device (daily, before updates, or on request). */
-export interface BackupSnapshot { id: string; at: number; kind: 'daily' | 'pre-update' | 'manual'; appVersion: string; dbVersion: number; counts: Record<string, number>; bytes: number; data: string }
+export interface BackupSnapshot { id: string; at: number; kind: 'daily' | 'pre-update' | 'manual' | 'pre-restore'; appVersion: string; dbVersion: number; counts: Record<string, number>; bytes: number; data: string }
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; text: string; at: number; tools?: string[]; actions?: import('../services/coachActions').ProposedAction[] }
 
 /** Tables that sync to the account. Photos and media stay on the device (large files, and private). */

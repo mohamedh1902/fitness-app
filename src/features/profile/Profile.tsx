@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState, useSyncExternalStore } from 'react'
 import { lazyPreload } from '../../app/lazy'
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 const Personalise = lazyPreload(() => import('./Personalise'))
@@ -8,6 +8,8 @@ setTimeout(() => { void Personalise.preload().catch(() => {}); void Imports.prel
 import { HealthConnectCard } from './HealthConnect'
 import { ExerciseLibrarySettings, PrivacyPage } from './MoreSettings'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { clearProblems, onProblems, problems } from '../../services/errors'
+import { backupFile, listBackups, restoreBackup, takeBackup } from '../../services/backups'
 import { BarChart3, Bell, BookOpen, Brain, ChevronLeft, ChevronRight, Database, Dumbbell, Flame, Info, LayoutGrid, Navigation, Palette, Link as LinkIcon, Pill, Settings, Shield, Target, User, Check, Trash2, Plus, Upload, UserRound, Utensils } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid } from '../../db/db'
@@ -427,9 +429,11 @@ function DataPage() {
         {text && <><textarea className="input" readOnly value={text.slice(0, 200000)} style={{ fontFamily: 'ui-monospace, monospace', fontSize: 12, minHeight: 140 }} aria-label="Exported data" /><button className="btn sm" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Copied'), () => toast('Copy not allowed here'))}>Copy</button></>}
       </div>
       <button className="card li" style={{ padding: 16 }} onClick={() => nav('/profile/data/import')}><span className="icon-badge"><Upload size={18} /></span><span className="main"><span className="title">Import from Strong or MyFitnessPal</span><span className="meta">Workouts, food diary, weight and measurements. Preview first, undo any time.</span></span><ChevronRight size={18} className="faint" /></button>
+      <Backups download={download} />
+      <ProblemLog />
       <div className="card">
-        <h3>Restore a backup</h3>
-        <p className="small muted">Restore a full JSON export from this app. Existing records with the same IDs are replaced.</p>
+        <h3>Restore from a file</h3>
+        <p className="small muted">Restore a full JSON export (or a downloaded backup) from this app. Existing records with the same IDs are replaced; nothing else is removed.</p>
         <label className="btn">Choose file<input type="file" accept="application/json" hidden onChange={async e => { const f = e.target.files?.[0]; if (!f) return; try { await importAll(JSON.parse(await f.text())); toast('Import complete') } catch (err) { toast((err as Error).message) } }} /></label>
       </div>
       <div className="card" style={{ borderColor: 'color-mix(in srgb, var(--bad) 40%, transparent)' }}>
@@ -462,4 +466,52 @@ function About() {
       ].map(([h, b]) => <Fragment key={h}><div className="card"><h3>{h}</h3><p className="small">{b}</p></div></Fragment>)}
     </div>
   )
+}
+
+const KIND_LABEL = { daily: 'Daily', 'pre-update': 'App update', manual: 'Made by you', 'pre-restore': 'Before a restore' } as const
+/** Automatic and manual backups kept on this device, with restore and download. */
+function Backups({ download }: { download: (name: string, body: string, type: string) => void }) {
+  const { toast } = useApp()
+  const list = useLiveQuery(() => listBackups(), [], undefined)
+  const [restore, setRestore] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const fmt = (t: number) => new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const sum = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a + b, 0)
+  return <div className="card" aria-label="Backups">
+    <h3>Backups on this device</h3>
+    <p className="small muted">A full copy of your data is saved automatically once a day and whenever the app updates (the last 7 daily and 3 update copies are kept). Photos aren't included. Restoring saves a copy of your current data first, so it can be undone.</p>
+    <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { await takeBackup('manual'); toast('Backup saved') } finally { setBusy(false) } }}>Back up now</button>
+    {list && !list.length && <p className="small faint">No backups yet.</p>}
+    {list?.map(b => <div key={b.id} className="clash">
+      <div className="row" style={{ gap: 8 }}><span className="grow small"><b>{fmt(b.at)}</b> · {KIND_LABEL[b.kind]}</span><span className="tiny faint">{sum(b.counts)} items · {Math.max(1, Math.round(b.bytes / 1024))} KB</span></div>
+      <div className="row" style={{ gap: 8, marginTop: 6 }}>
+        <button className="btn sm" disabled={busy} onClick={() => setRestore(b.id)}>Restore</button>
+        <button className="btn sm" disabled={busy} onClick={async () => { const f = await backupFile(b.id); download(f.name, f.body, 'application/json') }}>Download</button>
+      </div>
+    </div>)}
+    {restore && <Sheet title="Restore this backup?" onClose={() => setRestore(null)}>
+      <p className="small">Your data goes back to how it was on {fmt(list?.find(b => b.id === restore)?.at ?? 0)}. Anything added since then is removed from the app, but a copy of everything as it is now is saved first ("Before a restore"), so you can switch back.</p>
+      <button className="btn primary block" disabled={busy} onClick={async () => { setBusy(true); try { await restoreBackup(restore); toast('Backup restored'); setRestore(null) } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }}>Restore</button>
+    </Sheet>}
+  </div>
+}
+
+let problemCache: { raw: string | null; list: ReturnType<typeof problems> } = { raw: null, list: [] }
+const problemSnapshot = () => { const raw = localStorage.getItem('problem-log'); if (raw !== problemCache.raw) problemCache = { raw, list: problems() }; return problemCache.list }
+/** What went wrong recently, kept only on this device, to copy into a bug report. */
+function ProblemLog() {
+  const { toast } = useApp()
+  const list = useSyncExternalStore(onProblems, problemSnapshot)
+  const [open, setOpen] = useState(false)
+  const text = () => list.map(p => `${new Date(p.at).toISOString()} [${p.kind}] ${p.message}${p.where ? ` @ ${p.where}` : ''} (build ${p.build})`).join('\n')
+  return <div className="card" aria-label="Problem log">
+    <div className="cardhead"><h3>Problem log</h3><span className={`tag ${list.length ? 'warn' : 'good'}`}>{list.length ? `${list.length}` : 'None'}</span></div>
+    <p className="small muted">Errors the app ran into, kept on this device only (the last 50) so you can share them if something goes wrong. Nothing is sent automatically.</p>
+    {!!list.length && <div className="row" style={{ gap: 8 }}>
+      <button className="btn sm" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+      <button className="btn sm" onClick={() => navigator.clipboard?.writeText(text()).then(() => toast('Copied'), () => toast('Copy not allowed here'))}>Copy</button>
+      <button className="btn sm" onClick={() => { clearProblems(); toast('Cleared') }}>Clear</button>
+    </div>}
+    {open && <pre className="tiny" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 240, overflow: 'auto' }}>{text()}</pre>}
+  </div>
 }

@@ -1,0 +1,45 @@
+// Backups (take, restore, undo the restore), the on-device problem log, and that a crash in one screen
+// doesn't take the app down.
+import { open, onboard, URL } from './lib.mjs'
+const { browser, page, errs, step, results } = await open()
+await onboard(page)
+const rename = async name => {
+  await page.goto(URL + '#/profile/settings')
+  const f = page.getByLabel('Name', { exact: true }); await f.fill(name); await f.blur(); await page.waitForTimeout(300)
+}
+const nameNow = () => page.evaluate(() => new Promise(r => { const q = indexedDB.open('fitness-app'); q.onsuccess = () => { const t = q.result.transaction('profile').objectStore('profile').get('me'); t.onsuccess = () => r(t.result?.name) } }))
+await step('daily backup is taken automatically', async () => {
+  await page.goto(URL + '#/profile/data'); await page.waitForTimeout(4500)
+  await page.reload()
+  await page.getByLabel('Backups').locator('.clash', { hasText: '· Daily' }).first().waitFor()
+})
+await step('back up, change, restore, then undo the restore', async () => {
+  await rename('Original')
+  await page.goto(URL + '#/profile/data')
+  const card = page.getByLabel('Backups')
+  await card.getByRole('button', { name: 'Back up now' }).click()
+  await page.getByText('Backup saved').waitFor()
+  await rename('Changed')
+  await page.goto(URL + '#/profile/data')
+  await card.locator('.clash', { hasText: 'Made by you' }).getByRole('button', { name: 'Restore' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click()
+  await page.getByText('Backup restored').waitFor()
+  if (await nameNow() !== 'Original') throw new Error('not restored: ' + await nameNow())
+  await card.locator('.clash', { hasText: 'Before a restore' }).getByRole('button', { name: 'Restore' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore' }).click()
+  for (let i = 0; i < 20 && await nameNow() !== 'Changed'; i++) await page.waitForTimeout(150)
+  if (await nameNow() !== 'Changed') throw new Error('restore not undone: ' + await nameNow())
+  await page.screenshot({ path: '/tmp/shots/backups.png', fullPage: true })
+})
+await step('uncaught errors land in the problem log', async () => {
+  await page.evaluate(() => { setTimeout(() => { throw new Error('test failure 123') }); Promise.reject(new Error('test rejection 456')) })
+  await page.waitForTimeout(300)
+  const log = page.getByLabel('Problem log')
+  await log.getByRole('button', { name: 'Show' }).click()
+  await log.getByText(/test failure 123/).waitFor()
+  await log.getByText(/test rejection 456/).waitFor()
+  await log.getByRole('button', { name: 'Clear' }).click()
+  await log.getByText('None').waitFor()
+})
+console.log(results.join('\n')); console.log('errors:', errs.filter(e => !/test (failure|rejection)/.test(e)))
+await browser.close()

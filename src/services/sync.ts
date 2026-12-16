@@ -2,6 +2,7 @@
 // changed keys queue in db.syncq, and this module uploads them and pulls other devices' changes.
 // Server side: one `records` table with Row Level Security, so each account only ever sees its own rows.
 import { db, isUserExercise, setDirtyListener, SYNC_TABLES, untracked } from '../db/db'
+import { recordProblem } from './errors'
 import { authFetch, currentSession, onAuthChange } from './auth'
 
 export type SyncState = { status: 'off' | 'idle' | 'syncing' | 'error' | 'offline'; lastSync?: number; pending: number; message?: string; conflicts?: number; newClashes?: number }
@@ -195,6 +196,7 @@ export function syncNow(): Promise<void> {
       if (clashes) await refreshConflictCount()
       localStorage.setItem('sync-last', String(Date.now()))
     } catch (e) {
+      if (navigator.onLine !== false) recordProblem('sync', e)
       set({ status: navigator.onLine === false ? 'offline' : 'error', message: e instanceof Error ? e.message : String(e) })
     } finally { running = null }
   })()
