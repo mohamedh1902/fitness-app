@@ -495,3 +495,11 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 :where(.hap-host) { position: relative; }
 .hapsw { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; z-index: 2; cursor: inherit; border-radius: inherit; }
 button:disabled > .hapsw { pointer-events: none; }
+
+/* 3D demonstration */
+.fig3d { display: grid; gap: 8px; }
+.fig3d-stage { width: 100%; aspect-ratio: 1 / 1; max-height: 62dvh; border-radius: var(--r2); overflow: hidden; touch-action: none; background: radial-gradient(circle at 50% 35%, var(--card2), var(--card)); }
+.fig3d-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fig3d-bar .seg { flex: 1; min-width: 150px; }
+.figure-hero { position: relative; }
+.fig3d-open { position: absolute; right: 10px; bottom: 10px; }

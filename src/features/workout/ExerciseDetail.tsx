@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, ExternalLink, ImagePlus, Pencil, Star, Trash2 } from 'lucide-react'
+import { Box, ChevronLeft, ExternalLink, ImagePlus, Pencil, Star, Trash2 } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { db, uid, type ExerciseMedia } from '../../db/db'
 import { e1rmHistory, exerciseRecords } from '../../core/workout'
@@ -16,6 +16,9 @@ import { MuscleMap } from '../../ui/figure/MuscleMap'
 import { breathingCue, patternFor } from '../../ui/figure/patterns'
 import { CustomExerciseSheet, ExerciseThumb } from './ExercisePicker'
 import { movementOf } from '../../data/library'
+
+const Figure3D = lazy(() => import('../../ui/figure3d/Figure3D'))
+const canWebGL = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')) } catch { return false } }
 
 export default function ExerciseDetail() {
   const { id } = useParams()
@@ -34,6 +37,8 @@ export default function ExerciseDetail() {
   const media = useLiveQuery(() => db.media.where('exerciseId').equals(id!).sortBy('addedAt'), [id], [] as ExerciseMedia[])
   const [edit, setEdit] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [show3d, setShow3d] = useState(false)
+  const [no3d, setNo3d] = useState(() => !canWebGL())
   if (!ex) return null
   const pat = patternFor(ex)
   const rec = exerciseRecords(ex.id, sessions)
@@ -48,12 +53,14 @@ export default function ExerciseDetail() {
         {ex.custom && <button className="iconbtn" aria-label="Edit exercise" onClick={() => setEdit(true)}><Pencil size={18} /></button>}
       </header>
 
-      <div className="card figure-hero">
+      {show3d && pat ? <div className="card"><Suspense fallback={<div className="fig3d-stage sk" />}><Figure3D patternId={pat} primary={ex.primary} secondary={ex.secondary} label={ex.name} onFallback={() => { setShow3d(false); setNo3d(true) }} /></Suspense>
+        <button className="btn sm ghost" onClick={() => setShow3d(false)}>Back to the drawing</button></div> : <div className="card figure-hero">
         {pat && prefs.workout.showImages
           ? <Figure id={pat} size={200} label={`Illustration of ${ex.name}`} />
           : <div className="small muted" style={{ padding: 12 }}>{pat ? 'Exercise pictures are turned off in Personalise → Workouts.' : 'This movement has no drawn figure yet, so the map shows the muscles it works. You can add your own photo or a licensed video below.'}</div>}
         <MuscleMap primary={ex.primary} secondary={ex.secondary} size={130} />
-      </div>
+        {pat && prefs.workout.showImages && !no3d && <button className="btn sm fig3d-open" onClick={() => setShow3d(true)}><Box size={16} /> View in 3D</button>}
+      </div>}
       <div className="row wrap">
         {ex.primary.map(m => <span key={m} className="tag accent">{MUSCLE_LABEL[m]}</span>)}
         {ex.secondary.map(m => <span key={m} className="tag">{MUSCLE_LABEL[m]}</span>)}

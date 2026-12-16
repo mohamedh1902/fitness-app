@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronDown, ChevronLeft, Copy, History, Link2, Pencil, Plus, Repeat, Trash2, Trophy } from 'lucide-react'
@@ -33,12 +33,27 @@ export default function Workout() {
       <Route path="exercise/:id" element={<ExerciseDetail />} />
       <Route path="history" element={<HistoryList />} />
       <Route path="figures" element={<FigureGallery />} />
+      <Route path="figures3d" element={<Suspense fallback={null}><Figure3DGallery /></Suspense>} />
       <Route path="session/:id" element={<SessionDetail />} />
       <Route path="session/:id/edit" element={<LiveWorkout />} />
     </Routes>
   )
 }
 
+
+const Figure3DLazy = lazy(() => import('../../ui/figure3d/Figure3D'))
+function Figure3DGallery() {
+  // QA view: one 3D figure at a time (not linked from the menus). ?p=<pattern>
+  const [sp, setSp] = useSearchParams()
+  const keys = Object.keys(PATTERNS)
+  const p = sp.get('p') ?? keys[0]
+  return (
+    <div className="page">
+      <header className="pagehead"><h2>3D figures</h2><select className="input" aria-label="Pattern" value={p} onChange={e => setSp({ p: e.target.value })}>{keys.map(k => <option key={k}>{k}</option>)}</select></header>
+      <Figure3DLazy key={p} patternId={p} primary={['chest', 'quads']} secondary={['triceps']} label={p} />
+    </div>
+  )
+}
 
 function FigureGallery() {
   // QA view of every movement illustration (not linked from the menus)
