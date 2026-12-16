@@ -38,6 +38,8 @@ export interface Prefs {
     customLayout?: DashboardCard[]
     /** Which preset the current layout came from ('custom' once edited). */
     preset?: string
+    /** Arrangements the user saved by name. */
+    saved?: { id: string; name: string; cards: DashboardCard[]; at: number }[]
   }
   navigation: {
     startPage: TabId

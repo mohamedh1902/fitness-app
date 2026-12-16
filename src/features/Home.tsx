@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Activity, Check, Droplet, Dumbbell, HeartPulse, Moon, Plus, Scale, Settings2, Footprints, Minus, Pencil, Search as SearchIcon } from 'lucide-react'
@@ -11,7 +11,7 @@ import { energyLabel, energyValue, fmtWeight } from '../core/units'
 import { readiness } from '../core/wellness'
 import { Bar, MacroBar, Ring, haptic } from '../ui/kit'
 import { QUICK_ACTIONS, QuickActionRunner, useInstantAction } from './QuickActions'
-import { DashboardEditor } from './dashboard/Editor'
+import { LiveDashboardEditor } from './dashboard/LiveEditor'
 import { WIDGET_COMPONENTS } from './dashboard/widgets'
 import type { QuickActionId } from '../core/prefs'
 import { CheckinSheet, StepsSheet, WeightSheet, useWater } from './sheets'
@@ -23,6 +23,27 @@ export function Home() {
   const [action, setAction] = useState<Exclude<QuickActionId, 'water' | 'workout' | 'exercise' | 'coach' | 'search'> | null>(null)
   const [editing, setEditing] = useState(false)
   const instant = useInstantAction()
+  // press and hold a widget to start arranging, as on an iPhone home screen
+  const press = useRef<{ x: number; y: number; t?: ReturnType<typeof setTimeout>; fired?: number } | null>(null)
+  const pressToEdit = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse') return
+      const p = { x: e.clientX, y: e.clientY } as NonNullable<typeof press.current>
+      p.t = setTimeout(() => { p.fired = Date.now(); haptic('medium'); setEditing(true) }, 600)
+      press.current = p
+    },
+    onPointerMove: (e: React.PointerEvent) => { const p = press.current; if (p && !p.fired && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) { clearTimeout(p.t); press.current = null } },
+    onPointerUp: () => { if (press.current && !press.current.fired) { clearTimeout(press.current.t); press.current = null } },
+    onPointerCancel: () => { clearTimeout(press.current?.t); press.current = null },
+    onContextMenu: (e: React.MouseEvent) => { if (press.current?.fired) e.preventDefault() },
+  }
+  useEffect(() => {
+    // the finger lifting after the hold must not tap the widget now underneath it
+    if (!editing) return
+    const stop = (e: Event) => { if (press.current?.fired && Date.now() - press.current.fired < 1500) { e.preventDefault(); e.stopPropagation(); press.current = null } }
+    document.addEventListener('click', stop, true); document.addEventListener('touchend', stop, { capture: true, passive: false } as AddEventListenerOptions)
+    return () => { document.removeEventListener('click', stop, true); document.removeEventListener('touchend', stop, true) }
+  }, [editing])
   const dash = prefs.dashboard
   const sizeOf = (id: string) => settings.dashboardCards.find(c => c.id === id)?.size ?? 'full'
   const half = (id: string) => sizeOf(id) === 'half'
@@ -187,7 +208,7 @@ export function Home() {
             </div>}
       </header>
       {editing ? (
-        <DashboardEditor />
+        <LiveDashboardEditor compact={dash.compact} renderCell={c => cards[c.id] ?? WIDGET_COMPONENTS[c.id]({ card: c, half: c.size === 'half' })} />
       ) : (
         <>
           {dash.showShortcuts && dash.shortcuts.length > 0 && (
@@ -195,7 +216,7 @@ export function Home() {
               {dash.shortcuts.map(id => <button key={id} className="shortcut" onClick={() => runAction(id)}><span className="icon-badge">{QUICK_ACTIONS[id].icon}</span><span>{QUICK_ACTIONS[id].label}</span></button>)}
             </div>
           )}
-          <div className="dash grid" data-compact={dash.compact || undefined}>
+          <div className="dash grid" data-compact={dash.compact || undefined} {...pressToEdit}>
             {visible.map(c => <div key={c.id} className="dcell" data-size={sizeOf(c.id)} data-widget={c.id}>{cards[c.id] ?? WIDGET_COMPONENTS[c.id]({ card: c, half: c.size === 'half' })}</div>)}
           </div>
           {visible.length === 0 && <div className="card"><p className="muted">All widgets are hidden.</p><button className="btn" onClick={() => setEditing(true)}>Choose widgets</button></div>}

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Check, LayoutTemplate, Plus, RotateCcw, X } from 'lucide-react'
+import { LayoutTemplate, Plus, X } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { saveSettings } from '../../db/repo'
 import { DEFAULT_DASHBOARD } from '../../core/types'
 import type { DashboardCard } from '../../core/prefs'
 import { Sheet, SortableList, haptic } from '../../ui/kit'
 import { PRESETS, WIDGET, WIDGETS, WIDGET_GROUPS } from '../labels'
+import { LayoutsSheet } from './LiveEditor'
 
 /** Save a layout. Changes the user makes themselves also become their Custom preset. */
 export function useDashboardLayout() {
@@ -29,7 +30,7 @@ export function useDashboardLayout() {
 }
 
 export function DashboardEditor() {
-  const { cards, save, apply, preset, hasCustom } = useDashboardLayout()
+  const { cards, save } = useDashboardLayout()
   const [sheet, setSheet] = useState<'add' | 'layouts' | null>(null)
   const set = (id: string, patch: Partial<DashboardCard>) => void save(cards.map(c => (c.id === id ? { ...c, ...patch } : c)))
   return (
@@ -57,25 +58,12 @@ export function DashboardEditor() {
         </>
       }} />
       {sheet === 'add' && <AddWidgetSheet cards={cards} onAdd={id => { const w = WIDGET.get(id)!; const ex = cards.find(c => c.id === id); haptic('success'); void save(ex ? cards.map(c => (c.id === id ? { ...c, visible: true } : c)) : [...cards, { id, visible: true, ...(w.size === 'half' ? { size: 'half' as const } : {}) }]) }} onClose={() => setSheet(null)} />}
-      {sheet === 'layouts' && (
-        <Sheet title="Layouts" onClose={() => setSheet(null)}>
-          <p className="small muted">A layout replaces the widgets on your dashboard. Your own arrangement is kept under Custom.</p>
-          <div className="list">
-            {[...PRESETS, { id: 'custom', label: 'Custom', desc: hasCustom ? 'The layout you arranged yourself' : 'Saved when you change the layout yourself', cards: [] }].map(p => (
-              <button key={p.id} className="li tap" disabled={p.id === 'custom' && !hasCustom} aria-current={preset === p.id || undefined} onClick={() => { void apply(p.id); setSheet(null) }}>
-                <span className="main"><span className="title">{p.label}</span><span className="meta">{p.desc}{p.cards.length ? ` · ${p.cards.length} widgets` : ''}</span></span>
-                {preset === p.id && <Check size={18} color="var(--accent)" aria-label="Current" />}
-              </button>
-            ))}
-          </div>
-          <button className="btn" onClick={() => { void apply('default'); setSheet(null) }}><RotateCcw size={16} /> Reset to default layout</button>
-        </Sheet>
-      )}
+      {sheet === 'layouts' && <LayoutsSheet onClose={() => setSheet(null)} />}
     </div>
   )
 }
 
-function AddWidgetSheet({ cards, onAdd, onClose }: { cards: DashboardCard[]; onAdd: (id: string) => void; onClose: () => void }) {
+export function AddWidgetSheet({ cards, onAdd, onClose }: { cards: DashboardCard[]; onAdd: (id: string) => void; onClose: () => void }) {
   return (
     <Sheet title="Add widget" onClose={onClose} full>
       {WIDGET_GROUPS.map(g => (

@@ -3,7 +3,7 @@ import { open, onboard, URL } from './lib.mjs'
 const { browser, page, errs, shot, step, results } = await open({ dir: '/tmp/shots-dash' })
 await onboard(page)
 const ids = () => page.locator('.dash .dcell').evaluateAll(xs => xs.map(x => x.dataset.widget))
-const editor = () => page.getByRole('button', { name: 'Edit dashboard' }).click()
+const editor = async () => { await page.getByRole('button', { name: 'Edit dashboard' }).click(); await page.getByRole('button', { name: 'List', exact: true }).click() }
 const done = () => page.getByRole('button', { name: 'Done' }).click()
 
 await step('default dashboard shows the original eight widgets', async () => {
