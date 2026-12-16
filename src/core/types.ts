@@ -270,6 +270,11 @@ export interface Programme {
   schedule: Record<number, string | undefined>
   active: boolean
   createdAt: number
+  weeks?: number // planned length; open-ended when missing
+  startDate?: DateKey // first day of week 1
+  paused?: boolean // paused programmes schedule nothing until resumed
+  pausedOn?: DateKey
+  pausedDays?: number // total days spent paused (pushes the end date back)
 }
 
 export interface LoggedSet {

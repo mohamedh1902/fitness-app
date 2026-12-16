@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { BookOpen, CalendarRange, ChevronDown, ChevronLeft, ChevronUp, Copy, Dumbbell, History, Link2, Pencil, Play, Plus, Trash2, Trophy } from 'lucide-react'
+import { BookOpen, CalendarRange, ChevronDown, ChevronLeft, ChevronUp, Copy, Dumbbell, History, Link2, Pause, Pencil, Play, Plus, Trash2, Trophy } from 'lucide-react'
 import { useApp } from '../../app/ctx'
 import { Figure } from '../../ui/figure/Figure'
 import { PATTERNS } from '../../ui/figure/patterns'
@@ -13,8 +13,9 @@ import type { Exercise, Programme, SetType, TemplateExercise, WorkoutSession, Wo
 import { MUSCLE_LABEL } from '../../data/exercises'
 import { fmtLoad, loadUnitLabel } from '../../core/units'
 import { Chart } from '../../ui/charts'
-import { Confirm, Empty, Field, NumInput, Seg, Sheet, haptic } from '../../ui/kit'
-import { ExercisePicker } from './ExercisePicker'
+import { Bar, Confirm, Empty, Field, NumInput, Seg, Sheet, Toggle, haptic } from '../../ui/kit'
+import { pauseProgramme, programmeProgress, resumeProgramme, upcoming } from '../../core/programme'
+import { ExercisePicker, ExerciseThumb } from './ExercisePicker'
 import LiveWorkout from './LiveWorkout'
 import ExerciseDetail from './ExerciseDetail'
 
@@ -48,6 +49,12 @@ function FigureGallery() {
   )
 }
 
+function estMinutes(t: WorkoutTemplate) {
+  // ~45 s per set plus the rest after it, rounded to 5 min
+  const sec = t.exercises.reduce((a, e) => a + e.sets.length * (45 + (e.restSec ?? 120)), 0)
+  return Math.max(5, Math.round(sec / 300) * 5)
+}
+
 function useLib() { return useLiveQuery(async () => new Map((await db.exercises.toArray()).map(e => [e.id, e])), [], new Map<string, Exercise>()) }
 
 function Dashboard() {
@@ -67,18 +74,37 @@ function Dashboard() {
   const insights = trainingInsights(sessions, lib, today)
   const recent = [...sessions].sort((a, b) => b.startedAt - a.startedAt)
   const recentPrs = recent.slice(0, 6).flatMap(s => detectPrs(s, sessions).filter(p => p.kind === 'e1rm' || p.kind === 'weight').map(p => ({ ...p, date: s.date }))).slice(0, 5)
-  const go = async (t?: WorkoutTemplate) => { await startWorkout(t, today); haptic(); nav('/live') }
+  const go = async (t?: WorkoutTemplate) => { await startWorkout(t, today); haptic('medium'); nav('/live') }
+  const prog = programme ? programmeProgress(programme, sessions, today) : undefined
+  const next = upcoming(programme, today)
+  const muscles = [...muscleSets(sessions, lib, wk, today)].filter(([m]) => m !== 'cardio').sort((a, b) => b[1] - a[1])
 
   return (
     <div className="page">
       <header className="pagehead"><h1>Train</h1><div className="row" style={{ gap: 0 }}><button className="iconbtn" aria-label="Exercise library" onClick={() => nav('/workout/library')}><BookOpen size={20} /></button><button className="iconbtn" aria-label="Workout history" onClick={() => nav('/workout/history')}><History size={20} /></button></div></header>
       {active ? <button className="card tap" onClick={() => nav('/live')}><div className="row between"><div><div className="tiny muted">In progress</div><h3>{active.name}</h3></div><span className="btn primary">Resume</span></div></button>
         : <div className="card">
-          <div className="tiny muted">{formatDay(today, { weekday: 'long' })}</div>
-          {todayTpl ? <div className="row between"><div><h2>{todayTpl.name}</h2><span className="small muted">{todayTpl.exercises.length} exercises · from your programme</span></div><button className="btn primary" onClick={() => go(todayTpl)}><Play size={18} /> Start</button></div>
-            : <p className="muted">{programme ? 'Rest day in your programme.' : 'No programme set.'}</p>}
+          <div className="row between"><span className="tiny muted">{formatDay(today, { weekday: 'long', day: 'numeric', month: 'short' })}</span>{programme && <span className="tag">{programme.paused ? 'Programme paused' : prog ? `Week ${prog.week}${prog.weeks ? ` of ${prog.weeks}` : ''}` : ''}</span>}</div>
+          {todayTpl && !programme?.paused ? <>
+            <div className="row between"><div><h2>{todayTpl.name}</h2><span className="small muted">{todayTpl.exercises.length} exercises · {todayTpl.exercises.reduce((a, e) => a + e.sets.length, 0)} sets · about {estMinutes(todayTpl)} min</span></div><button className="btn primary" onClick={() => go(todayTpl)}><Play size={18} /> Start</button></div>
+            <div className="ex-strip">{todayTpl.exercises.slice(0, 8).map(e => { const ex = lib.get(e.exerciseId); return ex ? <button key={e.key} className="ex-chip" onClick={() => nav(`/workout/exercise/${ex.id}`)}><ExerciseThumb ex={ex} /><span className="tiny clamp2">{ex.name}</span><span className="tiny muted">{e.sets.length} × {e.sets[0]?.repMin}–{e.sets[0]?.repMax}</span></button> : null })}</div>
+          </> : <p className="muted">{programme?.paused ? 'Your programme is paused. Resume it when you\'re ready, or train freely.' : programme ? 'Rest day in your programme.' : 'No programme set.'}</p>}
           <button className="btn block" onClick={() => go()}><Plus size={18} /> Start empty workout</button>
         </div>}
+
+      {programme && prog && <div className="card">
+        <div className="cardhead"><span className="label"><CalendarRange size={16} /> {programme.name}</span><div className="row" style={{ gap: 4 }}>
+          <button className="btn sm" onClick={async () => { const next = programme.paused ? resumeProgramme(programme, today) : pauseProgramme(programme, today); await db.programmes.put(next); haptic('medium') }}>{programme.paused ? <><Play size={14} /> Resume</> : <><Pause size={14} /> Pause</>}</button>
+          <button className="btn sm" onClick={() => nav('/workout/programme')}>Edit</button></div></div>
+        {prog.weeks ? <Bar value={Math.min(prog.week, prog.weeks)} max={prog.weeks} label="Programme progress" /> : null}
+        <div className="grid3">
+          <div><div className="tiny muted">Week</div><b className="num">{prog.week}{prog.weeks ? ` / ${prog.weeks}` : ''}</b></div>
+          <div><div className="tiny muted">Sessions done</div><b className="num">{prog.completed} / {prog.planned}</b></div>
+          <div><div className="tiny muted">Adherence</div><b className="num">{prog.adherence != null ? `${Math.round(prog.adherence * 100)}%` : '—'}</b></div>
+        </div>
+        {prog.finished && <p className="note">You've completed the planned {prog.weeks} weeks. Edit the programme to extend it or start a new block.</p>}
+        {next.length > 0 && <div className="stack" style={{ gap: 2 }}><span className="tiny muted">Up next</span>{next.slice(todayTpl ? 1 : 0, (todayTpl ? 1 : 0) + 3).map(u => <span key={u.date} className="small">{formatDay(u.date, { weekday: 'short' })} · {templates.find(t => t.id === u.templateId)?.name ?? 'Routine'}</span>)}</div>}
+      </div>}
 
       <div className="grid3 card center">
         <div><div className="mid num">{thisWeek.length}<span className="small muted">/{profile.trainingGoalPerWeek}</span></div><div className="tiny muted">sessions this week</div></div>
@@ -87,6 +113,14 @@ function Dashboard() {
       </div>
       {sessions.length > 0 && <div className="card"><div className="cardhead"><span className="label">Weekly volume (kg)</span></div><Chart ariaLabel="Weekly training volume" height={140} series={[{ name: 'Volume', color: 'var(--accent)', kind: 'bars', points: weeks.map((w, i) => ({ x: i, y: w.volume })) }]} xLabel={i => formatDay(weeks[i].week, { day: 'numeric', month: 'short' })} yFmt={v => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(Math.round(v)))} /></div>}
       {insights.length > 0 && <div className="card"><span className="label small muted">From your training log</span>{insights.slice(0, 4).map(i => <p key={i.text} className="small"><span className={`tag ${i.severity === 'positive' ? 'good' : i.severity === 'attention' ? 'warn' : ''}`} style={{ marginRight: 6 }}>{i.kind}</span>{i.text}</p>)}</div>}
+
+      {muscles.length > 0 && <div className="card">
+        <div className="cardhead"><span className="label">Sets per muscle this week</span><span className="tiny muted">guide: 10–20</span></div>
+        <div className="stack" style={{ gap: 6 }}>{muscles.slice(0, 8).map(([m, n]) => <div key={m} className="row" style={{ gap: 8 }}><span className="small" style={{ width: 92 }}>{MUSCLE_LABEL[m]}</span><div className="grow"><Bar value={Math.min(n, 20)} max={20} label={`${MUSCLE_LABEL[m]} ${n} sets`} color={n >= 10 ? 'var(--good)' : 'var(--accent)'} /></div><span className="small num" style={{ width: 28, textAlign: 'right' }}>{Math.round(n * 10) / 10}</span></div>)}</div>
+        <p className="tiny faint">Working sets, counting secondary muscles as half a set. 10–20 hard sets per muscle per week is a common evidence-based range; individual needs vary.</p>
+      </div>}
+      {recent.length > 0 && <><div className="row between"><h2>Recent workouts</h2><button className="btn sm" onClick={() => nav('/workout/history')}><History size={16} /> All</button></div>
+        <div className="list">{recent.slice(0, 3).map(s => { const st = sessionStats(s, lib); return <button key={s.id} className="li" onClick={() => nav(`/workout/session/${s.id}`)}><span className="main"><span className="title">{s.name}</span><span className="meta">{formatDay(s.date)} · {st.sets} sets · {Math.round(st.volume).toLocaleString('en-GB')} kg</span></span></button> })}</div></>}
 
       <div className="row between"><h2>Routines</h2><button className="btn sm" onClick={() => nav('/workout/routine/new')}><Plus size={16} /> New</button></div>
       {templates.length ? <div className="list">{templates.map(t => (
@@ -142,7 +176,7 @@ const STARTERS: { name: string; days: { name: string; ex: [string, number, numbe
 ]
 
 function StarterTemplates() {
-  const { toast } = useApp()
+  const { toast, today } = useApp()
   const [open, setOpen] = useState(false)
   const install = async (i: number) => {
     const plan = STARTERS[i]
@@ -157,7 +191,7 @@ function StarterTemplates() {
     const schedule: Programme['schedule'] = {}
     days.forEach((d, k) => (schedule[d] = tpls[k % tpls.length].id))
     await db.programmes.toCollection().modify({ active: false })
-    await db.programmes.put({ id: uid(), name: plan.name, schedule, active: true, createdAt: now })
+    await db.programmes.put({ id: uid(), name: plan.name, schedule, active: true, createdAt: now, startDate: today, weeks: 8 })
     toast(`${plan.name} added with a weekly schedule`); setOpen(false)
   }
   return <>
@@ -223,16 +257,21 @@ function RoutineBuilder() {
 
 function ProgrammeEditor() {
   const nav = useNavigate()
-  const { toast } = useApp()
+  const { toast, today } = useApp()
   const templates = useLiveQuery(() => db.templates.orderBy('name').toArray(), [], [])
   const existing = useLiveQuery(async () => (await db.programmes.filter(p => p.active).first()) ?? null)
   const [p, setP] = useState<Programme | null>(null)
-  useEffect(() => { if (existing !== undefined) setP(existing ?? { id: uid(), name: 'My programme', schedule: {}, active: true, createdAt: Date.now() }) }, [existing])
+  useEffect(() => { if (existing !== undefined) setP(existing ?? { id: uid(), name: 'My programme', schedule: {}, active: true, createdAt: Date.now(), startDate: today, weeks: 8 }) }, [existing, today])
   if (!p) return null
   return (
     <div className="page">
       <header className="pagehead"><button className="iconbtn" aria-label="Back" onClick={() => nav('/workout')}><ChevronLeft /></button><h2 className="grow">Weekly schedule</h2><button className="btn primary sm" onClick={async () => { await db.programmes.toCollection().modify({ active: false }); await db.programmes.put({ ...p, active: true }); toast('Schedule saved'); nav('/workout') }}>Save</button></header>
       <Field label="Programme name"><input className="input" value={p.name} onChange={e => setP({ ...p, name: e.target.value })} /></Field>
+      <div className="grid2">
+        <Field label="Start date (week 1)"><input className="input" type="date" value={p.startDate ?? today} onChange={e => e.target.value && setP({ ...p, startDate: e.target.value })} /></Field>
+        <NumInput label="Length (weeks, blank = ongoing)" value={p.weeks} onChange={v => setP({ ...p, weeks: v && v > 0 ? Math.round(v) : undefined })} min={1} max={52} />
+      </div>
+      <Toggle label="Paused" hint="Nothing is scheduled while paused, and the weeks don't count down" checked={!!p.paused} onChange={v => setP(v ? pauseProgramme(p, today) : resumeProgramme(p, today))} />
       {!templates.length && <p className="note">Create routines first, then assign them to days.</p>}
       <div className="list">{ORDER.map(d => (
         <div key={d} className="li"><span className="main"><span className="title">{['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d]}</span></span>

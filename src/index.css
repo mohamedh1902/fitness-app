@@ -351,3 +351,8 @@ button.li:active, .card.tap:active { background-color: var(--card2); }
 .mm-secondary { fill: var(--accent); opacity: .38; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .gallery figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; text-align: center; }
+.ex-strip { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--pad) * -1); padding: 2px var(--pad); scroll-snap-type: x proximity; }
+.ex-strip::-webkit-scrollbar { display: none; }
+.ex-chip { flex: 0 0 92px; display: grid; justify-items: center; gap: 4px; padding: 8px 4px; border-radius: 14px; border: 1px solid var(--line); background: var(--card2); color: var(--ink); text-align: center; scroll-snap-align: start; line-height: 1.2; }
+.ex-chip .figure-thumb { background: var(--card); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
