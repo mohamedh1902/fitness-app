@@ -1,7 +1,7 @@
 // Cloud sync for signed-in users. The app stays local-first: every write lands in IndexedDB at once,
 // changed keys queue in db.syncq, and this module uploads them and pulls other devices' changes.
 // Server side: one `records` table with Row Level Security, so each account only ever sees its own rows.
-import { db, setDirtyListener, SYNC_TABLES, withoutTracking } from '../db/db'
+import { db, isUserExercise, setDirtyListener, SYNC_TABLES, untracked } from '../db/db'
 import { authFetch, currentSession, onAuthChange } from './auth'
 
 export type SyncState = { status: 'off' | 'idle' | 'syncing' | 'error' | 'offline'; lastSync?: number; pending: number; message?: string }
@@ -47,12 +47,17 @@ async function push(uid: string) {
   for (;;) {
     const batch = await db.syncq.orderBy('at').limit(200).toArray()
     if (!batch.length) return
-    const rows = await Promise.all(batch.map(async q => {
+    const all = await Promise.all(batch.map(async q => {
       const v = await db.table(q.t).get(keyOf(q.t, q.k))
+      // built-in exercises the user hasn't touched are part of the app, not their data: don't upload them
+      if (q.t === 'exercises' && v && !isUserExercise(v)) return null
       return { user_id: uid, tbl: q.t, id: q.k, data: v ?? null, deleted: v == null }
     }))
+    const rows = all.filter(Boolean)
+    if (rows.length) {
     const res = await authFetch('/rest/v1/records?on_conflict=user_id,tbl,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) })
     if (!res.ok) throw new Error(`Upload failed (${res.status})`)
+    }
     // remove only entries that didn't change again while uploading
     await db.transaction('rw', db.syncq, async () => {
       for (const q of batch) { const cur = await db.syncq.get([q.t, q.k]); if (cur && cur.at === q.at) await db.syncq.delete([q.t, q.k]) }
@@ -72,14 +77,14 @@ async function pull(uid: string) {
     const rows = (await res.json()) as { tbl: string; id: string; data: unknown; deleted: boolean; updated_at: string }[]
     if (!rows.length) return
     const pending = new Set((await db.syncq.toArray()).map(q => `${q.t}\u0000${q.k}`))
-    await withoutTracking(() => db.transaction('rw', SYNC_TABLES.map(t => db.table(t)), async () => {
+    await untracked([...SYNC_TABLES], async () => {
       for (const r of rows) {
         if (!(SYNC_TABLES as readonly string[]).includes(r.tbl)) continue
         if (pending.has(`${r.tbl}\u0000${r.id}`)) continue // a newer local change will upload over it
         if (r.deleted || r.data == null) await db.table(r.tbl).delete(r.id)
         else await db.table(r.tbl).put(r.data)
       }
-    }))
+    })
     since = rows[rows.length - 1].updated_at
     localStorage.setItem(pulledKey(uid), since)
     if (rows.length < 500) return
@@ -125,10 +130,8 @@ export async function adoptDevice(uid: string) {
 }
 /** Remove another account's data from this device (photos included) so the new account starts clean. */
 export async function wipeDeviceFor(uid: string) {
-  await withoutTracking(async () => {
-    await db.transaction('rw', [...SYNC_TABLES.map(t => db.table(t)), db.photos, db.media, db.syncq, db.undo, db.chat], async () => {
-      for (const t of [...SYNC_TABLES, 'photos', 'media', 'syncq', 'undo', 'chat']) await db.table(t).clear()
-    })
+  await untracked([...SYNC_TABLES, 'photos', 'media', 'syncq', 'undo', 'chat'], async () => {
+    for (const t of [...SYNC_TABLES, 'photos', 'media', 'syncq', 'undo', 'chat']) await db.table(t).clear()
   })
   localStorage.setItem(OWNER_KEY, uid)
   localStorage.removeItem(pulledKey(uid))
@@ -136,7 +139,7 @@ export async function wipeDeviceFor(uid: string) {
 }
 /** Forget the link between this device and an account (after deleting it, or choosing not to keep data). */
 export async function forgetDevice(removeData: boolean) {
-  if (removeData) await withoutTracking(async () => { for (const t of [...SYNC_TABLES, 'photos', 'media', 'syncq', 'undo', 'chat']) await db.table(t).clear() })
+  if (removeData) await untracked([...SYNC_TABLES, 'photos', 'media', 'syncq', 'undo', 'chat'], async () => { for (const t of [...SYNC_TABLES, 'photos', 'media', 'syncq', 'undo', 'chat']) await db.table(t).clear() })
   localStorage.removeItem(OWNER_KEY)
 }
 

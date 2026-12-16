@@ -27,9 +27,22 @@ export interface ChatMessage { id: string; role: 'user' | 'assistant'; text: str
 /** Tables that sync to the account. Photos and media stay on the device (large files, and private). */
 export const SYNC_TABLES = ['profile', 'settings', 'foods', 'entries', 'recipes', 'meals', 'weights', 'measurements', 'water', 'activity', 'cardio', 'wellness', 'exercises', 'templates', 'programmes', 'sessions', 'supplements', 'supplementLogs', 'mealPlan', 'shopping', 'checkins', 'habits', 'dayStatus', 'imports'] as const
 const SYNCED = new Set<string>(SYNC_TABLES)
-let tracking = true
-/** Run writes without queuing them for upload (used when applying changes that came from the server). */
-export async function withoutTracking<T>(fn: () => Promise<T>): Promise<T> { tracking = false; try { return await fn() } finally { tracking = true } }
+// Writes made inside untracked() are not queued for upload (changes that came from the server, built-in
+// data, wiping a device). Marked per IndexedDB transaction, so a write the user makes at the same moment
+// in another transaction is still recorded. (An earlier global on/off flag could miss those.)
+const UNTRACKED = new WeakSet<object>()
+export function untracked<T>(tables: string[], fn: () => Promise<T>): Promise<T> {
+  return db.transaction('rw', tables.map(t => db.table(t)), async () => {
+    const tx = Dexie.currentTransaction as unknown as { idbtrans?: object } | null
+    if (tx?.idbtrans) UNTRACKED.add(tx.idbtrans)
+    return fn()
+  })
+}
+/** Built-in exercises upload only once the user has made them theirs (custom, favourite, own load step). */
+export const isUserExercise = (v: unknown) => {
+  const e = v as Partial<Exercise> | null | undefined
+  return !!e && (!!e.custom || e.favourite !== undefined || e.loadIncrementKg !== undefined)
+}
 let onDirty: ((t: string, keys: string[]) => void) | null = null
 export function setDirtyListener(f: typeof onDirty) { onDirty = f }
 
@@ -45,6 +58,7 @@ const changeTracker: Middleware<DBCore> = {
       return {
         ...t,
         mutate: async req => {
+          const tracking = !UNTRACKED.has(req.trans as object)
           let keys: unknown[] = []
           if (tracking && req.type === 'deleteRange') {
             keys = (await t.query({ trans: req.trans, values: false, query: { index: t.schema.primaryKey, range: req.range } })).result
@@ -52,7 +66,10 @@ const changeTracker: Middleware<DBCore> = {
           const res = await t.mutate(req)
           if (!tracking || !onDirty) return res
           if (req.type === 'delete') keys = req.keys
-          else if (req.type === 'add' || req.type === 'put') keys = req.keys ?? res.results ?? req.values.map(v => t.schema.primaryKey.extractKey?.(v))
+          else if (req.type === 'add' || req.type === 'put') {
+            keys = req.keys ?? res.results ?? req.values.map(v => t.schema.primaryKey.extractKey?.(v))
+            if (name === 'exercises') keys = keys.filter((_, i) => isUserExercise(req.values[i]))
+          }
           const ks = keys.filter(k => k != null).map(k => String(k))
           if (ks.length) onDirty(name, ks)
           return res

@@ -7,6 +7,7 @@ import { saveSettings } from '../../db/repo'
 import { backendConfig } from '../../services/auth'
 import { useAuth } from '../auth/AuthScreen'
 import { Toggle } from '../../ui/kit'
+import { EQUIPMENT_CATALOGUE, EQUIPMENT_GROUP_LABEL, type EquipmentGroup } from '../../data/equipment'
 
 function Back({ title }: { title: string }) {
   const nav = useNavigate()
@@ -58,6 +59,11 @@ export function ExerciseLibrarySettings() {
   const favs = useLiveQuery(() => db.exercises.filter(e => !!e.favourite).toArray(), [], [])
   const media = useLiveQuery(() => db.media.count(), [], 0)
   const total = useLiveQuery(() => db.exercises.count(), [], 0)
+  const stats = useLiveQuery(async () => {
+    const by: Record<string, number> = {}; const eq = new Map<string, number>()
+    await db.exercises.each(e => { by[e.custom ? 'custom' : e.source ?? 'core'] = (by[e.custom ? 'custom' : e.source ?? 'core'] ?? 0) + 1; for (const i of e.equipmentIds ?? []) eq.set(i, (eq.get(i) ?? 0) + 1) })
+    return { by, eq }
+  }, [], { by: {} as Record<string, number>, eq: new Map<string, number>() })
   return (
     <div className="page">
       <Back title="Exercise library" />
@@ -77,6 +83,17 @@ export function ExerciseLibrarySettings() {
         <h3 className="label small muted">Favourites ({favs.length})</h3>
         {favs.length ? <div className="list">{favs.map(e => <button key={e.id} className="li" onClick={() => nav(`/workout/exercise/${e.id}`)}><Star size={16} color="var(--carbs)" fill="var(--carbs)" /><span className="main"><span className="title">{e.name}</span></span><ChevronRight size={18} className="faint" /></button>)}</div>
           : <p className="small muted">Tap the star on any exercise to keep it at the top of the picker.</p>}
+      </section>
+      <section className="card stack" style={{ gap: 6 }}>
+        <h3>Where the exercises come from</h3>
+        <p className="small">{stats.by.core ?? 0} written for this app · {stats.by.authored ?? 0} equipment and grip variations written for this app · {stats.by['free-exercise-db'] ?? 0} from free-exercise-db (public domain) · {stats.by.custom ?? 0} of your own</p>
+        <p className="tiny faint">Duplicates across sources were merged, and their other names kept for search. Pictures from other sources are not used because their licences aren’t clear.</p>
+        <details><summary className="small">Equipment catalogue ({EQUIPMENT_CATALOGUE.length} items)</summary>
+          {(Object.keys(EQUIPMENT_GROUP_LABEL) as EquipmentGroup[]).map(g => <div key={g} style={{ marginTop: 8 }}>
+            <h4 className="tiny faint">{EQUIPMENT_GROUP_LABEL[g]}</h4>
+            <p className="small">{EQUIPMENT_CATALOGUE.filter(x => x.group === g).map(x => `${x.name}${stats.eq.get(x.id) ? ` (${stats.eq.get(x.id)})` : ''}`).join(' · ')}</p>
+          </div>)}
+        </details>
       </section>
       <p className="small muted">{media ? `${media} photo${media === 1 ? '' : 's'} or link${media === 1 ? '' : 's'} you added to exercises, kept on this device.` : 'You can add your own photos or licensed links on any exercise page.'}</p>
     </div>

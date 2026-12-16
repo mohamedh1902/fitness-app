@@ -1,18 +1,16 @@
 import { useApp } from '../../app/ctx'
 import { Figure } from '../../ui/figure/Figure'
 import { patternFor } from '../../ui/figure/patterns'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Check, Plus, Search, Star, X } from 'lucide-react'
 import { db, uid } from '../../db/db'
-import type { Equipment, Exercise, Movement, Muscle } from '../../core/types'
+import type { Equipment, Exercise, ExerciseGoal, ExerciseKind, ExerciseLevel, Movement, Muscle } from '../../core/types'
+import { EQUIPMENT_CATALOGUE, EQUIPMENT_GROUP_LABEL, type EquipmentGroup } from '../../data/equipment'
 import { movementOf } from '../../data/library'
 import { haptic } from '../../services/haptics'
 import { MuscleMap } from '../../ui/figure/MuscleMap'
-import { EQUIPMENT_LABEL, EXERCISES, MUSCLE_LABEL } from '../../data/exercises'
-
-/** The classic lifts most people search for rank ahead of variations. */
-const CORE = new Set(EXERCISES.map(e => e.id))
+import { EQUIPMENT_LABEL, MUSCLE_LABEL } from '../../data/exercises'
 import { Field, Loading, NumInput, Sheet } from '../../ui/kit'
 
 type Group<T extends string> = { value: T; label: string; test: (e: Exercise) => boolean }
@@ -28,20 +26,23 @@ export const EQUIPMENT_FILTERS: Group<string>[] = [
   ['barbell', 'Barbell', ['barbell', 'ez-bar']], ['dumbbell', 'Dumbbells', ['dumbbell']], ['cable', 'Cables', ['cable']], ['machine', 'Machines', ['machine']],
   ['smith', 'Smith machine', ['smith']], ['bodyweight', 'Bodyweight', ['bodyweight']], ['band', 'Bands', ['band']], ['kettlebell', 'Kettlebells', ['kettlebell']], ['other', 'Other', ['other', 'cardio']],
 ].map(([value, label, eqs]) => ({ value: value as string, label: label as string, test: (e: Exercise) => (eqs as string[]).includes(e.equipment) }))
-export const MOVEMENT_FILTERS: Group<string>[] = (['push', 'pull', 'squat', 'hinge', 'lunge', 'isolation', 'compound', 'core', 'cardio', 'carry'] as Movement[])
+export const MOVEMENT_FILTERS: Group<string>[] = (['push', 'pull', 'squat', 'hinge', 'lunge', 'isolation', 'compound', 'core', 'cardio', 'carry', 'mobility'] as Movement[])
   .map(m => ({ value: m, label: m[0].toUpperCase() + m.slice(1), test: (e: Exercise) => movementOf(e).includes(m) }))
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+const kindOf = (e: Exercise): ExerciseKind => e.kind ?? (e.category === 'cardio' ? 'cardio' : 'strength')
+export const TYPE_FILTERS: Group<string>[] = (['strength', 'powerlifting', 'olympic', 'plyometric', 'strongman', 'conditioning', 'cardio', 'mobility', 'stretching'] as ExerciseKind[])
+  .map(k => ({ value: k, label: k === 'olympic' ? 'Olympic lifting' : cap(k), test: (e: Exercise) => kindOf(e) === k }))
+export const LEVEL_FILTERS: Group<string>[] = (['beginner', 'intermediate', 'advanced'] as ExerciseLevel[])
+  .map(l => ({ value: l, label: cap(l), test: (e: Exercise) => e.level === l }))
+export const GOAL_FILTERS: Group<string>[] = (['strength', 'hypertrophy', 'power', 'endurance', 'conditioning', 'fat-loss', 'mobility'] as ExerciseGoal[])
+  .map(g => ({ value: g, label: g === 'hypertrophy' ? 'Muscle growth' : g === 'fat-loss' ? 'Fat loss' : cap(g), test: (e: Exercise) => (e.goals ?? []).includes(g) }))
+/** The lifts most people look for first. */
+export const POPULAR = ['bench-press', 'squat', 'deadlift', 'ohp', 'pull-up', 'lat-pulldown', 'barbell-row', 'rdl', 'leg-press', 'db-bench-press', 'incline-db-press', 'lateral-raise',
+  'tricep-pushdown', 'db-curl', 'hip-thrust', 'leg-curl', 'leg-extension', 'seated-cable-row', 'standing-calf-raise', 'plank']
+const PAGE = 60
 
-/** Text that a search matches against: name, muscles, equipment, movement and category. */
-function haystack(e: Exercise) {
-  return [e.name, ...e.primary.map(m => MUSCLE_LABEL[m]), ...e.secondary.map(m => MUSCLE_LABEL[m]), EQUIPMENT_LABEL[e.equipment], ...movementOf(e), e.category].join(' ').toLowerCase()
-}
-const SYN: Record<string, string> = { db: 'dumbbell', bb: 'barbell', kb: 'kettlebell', delts: 'delt', shoulder: 'delt', pecs: 'chest', back: 'back', legs: 'quads', abs: 'abs', tris: 'triceps', bis: 'biceps', hammies: 'hamstrings', glute: 'glutes' }
-export function searchExercises(all: Exercise[], q: string) {
-  const t = q.toLowerCase().trim().split(/\s+/).filter(Boolean).map(w => SYN[w] ?? w)
-  if (!t.length) return [...all].sort((a, b) => a.name.localeCompare(b.name, 'en-GB'))
-  return all.map(e => { const h = haystack(e); const n = e.name.toLowerCase(); if (!t.every(w => h.includes(w))) return null; const score = (t.every(w => n.includes(w)) ? 0 : 2) + (CORE.has(e.id) || e.custom ? 0 : 1); return { e, score } })
-    .filter(Boolean).sort((a, b) => a!.score - b!.score || a!.e.name.length - b!.e.name.length || a!.e.name.localeCompare(b!.e.name)).map(x => x!.e)
-}
+export { searchExercises } from './search'
+import { searchExercises } from './search'
 
 /** How often and how recently each exercise was logged (completed sessions, newest 120). */
 export function useUsage() {
@@ -61,23 +62,38 @@ function FilterChips({ groups, value, onChange, label }: { groups: Group<string>
 export function ExerciseBrowser({ selected, onTap, onCreate, autoFocus, renderAction }: { selected?: string[]; onTap: (e: Exercise) => void; onCreate: (name: string) => void; autoFocus?: boolean; renderAction?: (e: Exercise) => ReactNode }) {
   const showImg = useApp().prefs.workout.showImages
   const [q, setQ] = useState('')
-  const [open, setOpen] = useState<'muscle' | 'equipment' | 'movement' | null>(null)
+  const [open, setOpen] = useState<'muscle' | 'equipment' | 'movement' | 'type' | 'level' | 'goal' | null>(null)
   const [fm, setFm] = useState<string[]>([]); const [fe, setFe] = useState<string[]>([]); const [fv, setFv] = useState<string[]>([])
+  const [ft, setFt] = useState<string[]>([]); const [fl, setFl] = useState<string[]>([]); const [fg, setFg] = useState<string[]>([]); const [fq, setFq] = useState<string[]>([])
   const [favOnly, setFavOnly] = useState(false)
   const all = useLiveQuery(() => db.exercises.toArray(), [], undefined)
   const usage = useUsage()
-  const filtering = !!(q.trim() || fm.length || fe.length || fv.length || favOnly)
+  const filtering = !!(q.trim() || fm.length || fe.length || fv.length || ft.length || fl.length || fg.length || fq.length || favOnly)
   const list = useMemo(() => {
     if (!all) return []
     const pass = (gs: Group<string>[], v: string[], e: Exercise) => !v.length || gs.filter(g => v.includes(g.value)).some(g => g.test(e))
-    return searchExercises(all, q).filter(e => pass(MUSCLE_FILTERS, fm, e) && pass(EQUIPMENT_FILTERS, fe, e) && pass(MOVEMENT_FILTERS, fv, e) && (!favOnly || e.favourite))
-  }, [all, q, fm, fe, fv, favOnly])
+    return searchExercises(all, q).filter(e => pass(MUSCLE_FILTERS, fm, e) && pass(EQUIPMENT_FILTERS, fe, e) && pass(MOVEMENT_FILTERS, fv, e) && pass(TYPE_FILTERS, ft, e)
+      && pass(LEVEL_FILTERS, fl, e) && pass(GOAL_FILTERS, fg, e) && (!fq.length || (e.equipmentIds ?? []).some(i => fq.includes(i))) && (!favOnly || e.favourite))
+  }, [all, q, fm, fe, fv, ft, fl, fg, fq, favOnly])
+  // render the long list in pages as you scroll, so 1,400 exercises open instantly
+  const [shown, setShown] = useState(PAGE)
+  useEffect(() => setShown(PAGE), [list])
+  const more = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = more.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) setShown(n => n + PAGE) }, { rootMargin: '600px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [list, shown])
+  const usedEquipment = useMemo(() => { const u = new Set<string>(); for (const e of all ?? []) for (const i of e.equipmentIds ?? []) u.add(i); return u }, [all])
   const byId = useMemo(() => new Map((all ?? []).map(e => [e.id, e])), [all])
   const recent = [...usage.last.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => byId.get(id)).filter(Boolean).slice(0, 8) as Exercise[]
   const frequent = [...usage.count.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([id]) => byId.get(id)).filter(Boolean).slice(0, 8) as Exercise[]
   const favs = (all ?? []).filter(e => e.favourite).sort((a, b) => a.name.localeCompare(b.name))
+  const popular = POPULAR.map(id => byId.get(id)).filter(Boolean) as Exercise[]
   const toggleFav = (e: Exercise) => { haptic('light'); db.exercises.update(e.id, { favourite: !e.favourite }) }
-  const clear = () => { setFm([]); setFe([]); setFv([]); setFavOnly(false); setQ('') }
+  const clear = () => { setFm([]); setFe([]); setFv([]); setFt([]); setFl([]); setFg([]); setFq([]); setFavOnly(false); setQ('') }
   const count = (v: string[]) => v.length ? ` (${v.length})` : ''
   const row = (e: Exercise, k: string) => {
     const on = selected?.includes(e.id)
@@ -87,7 +103,7 @@ export function ExerciseBrowser({ selected, onTap, onCreate, autoFocus, renderAc
           {showImg && <ExerciseThumb ex={e} />}
           <span className="main">
             <span className="title">{e.name}</span>
-            <span className="meta">{e.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[e.equipment]}{e.custom ? ' · custom' : ''}</span>
+            <span className="meta">{e.primary.map(m => MUSCLE_LABEL[m]).join(', ')} · {EQUIPMENT_LABEL[e.equipment]}{e.level && e.level !== 'beginner' ? ` · ${e.level}` : ''}{e.custom ? ' · custom' : ''}</span>
             <span className="tiny faint clamp1">{e.description ?? e.instructions[0] ?? ''}</span>
           </span>
           {selected && <span className={'tick' + (on ? ' on' : '')} aria-hidden>{on ? <Check size={16} /> : null}</span>}
@@ -100,25 +116,42 @@ export function ExerciseBrowser({ selected, onTap, onCreate, autoFocus, renderAc
   const section = (title: string, xs: Exercise[]) => xs.length ? <section className="exsec" key={title}><h4 className="eyebrow">{title}</h4>{xs.map(e => row(e, title))}</section> : null
   return (
     <div className="exbrowser">
-      <div className="search"><Search size={18} className="faint" /><input aria-label="Search exercises" placeholder="Search name, muscle, equipment, movement" value={q} onChange={e => setQ(e.target.value)} autoFocus={autoFocus} />{q && <button className="iconbtn" aria-label="Clear search" onClick={() => setQ('')}><X size={16} /></button>}</div>
+      <div className="search"><Search size={18} className="faint" /><input aria-label="Search exercises" placeholder="Search name, muscle, equipment, type, goal" value={q} onChange={e => setQ(e.target.value)} autoFocus={autoFocus} />{q && <button className="iconbtn" aria-label="Clear search" onClick={() => setQ('')}><X size={16} /></button>}</div>
       <div className="chips" role="toolbar" aria-label="Filters">
         <button className="chip" aria-expanded={open === 'muscle'} aria-pressed={fm.length > 0} onClick={() => setOpen(open === 'muscle' ? null : 'muscle')}>Muscles{count(fm)}</button>
         <button className="chip" aria-expanded={open === 'equipment'} aria-pressed={fe.length > 0} onClick={() => setOpen(open === 'equipment' ? null : 'equipment')}>Equipment{count(fe)}</button>
         <button className="chip" aria-expanded={open === 'movement'} aria-pressed={fv.length > 0} onClick={() => setOpen(open === 'movement' ? null : 'movement')}>Movement{count(fv)}</button>
+        <button className="chip" aria-expanded={open === 'type'} aria-pressed={ft.length > 0} onClick={() => setOpen(open === 'type' ? null : 'type')}>Type{count(ft)}</button>
+        <button className="chip" aria-expanded={open === 'level'} aria-pressed={fl.length > 0} onClick={() => setOpen(open === 'level' ? null : 'level')}>Difficulty{count(fl)}</button>
+        <button className="chip" aria-expanded={open === 'goal'} aria-pressed={fg.length > 0} onClick={() => setOpen(open === 'goal' ? null : 'goal')}>Goal{count(fg)}</button>
         <button className="chip" aria-pressed={favOnly} onClick={() => setFavOnly(!favOnly)}><Star size={14} /> Favourites</button>
         {filtering && <button className="chip" onClick={clear}>Clear all</button>}
       </div>
       {open === 'muscle' && <FilterChips groups={MUSCLE_FILTERS} value={fm} onChange={setFm} label="Muscles" />}
-      {open === 'equipment' && <FilterChips groups={EQUIPMENT_FILTERS} value={fe} onChange={setFe} label="Equipment" />}
+      {open === 'equipment' && <>
+        <FilterChips groups={EQUIPMENT_FILTERS} value={fe} onChange={setFe} label="Equipment" />
+        <details className="eqdetails"><summary className="small">Specific equipment{count(fq)}</summary>
+          {(Object.keys(EQUIPMENT_GROUP_LABEL) as EquipmentGroup[]).map(g => {
+            const items = EQUIPMENT_CATALOGUE.filter(x => x.group === g && usedEquipment.has(x.id))
+            return items.length ? <div key={g}><h5 className="tiny faint">{EQUIPMENT_GROUP_LABEL[g]}</h5>
+              <FilterChips groups={items.map(x => ({ value: x.id, label: x.name, test: () => true }))} value={fq} onChange={setFq} label={EQUIPMENT_GROUP_LABEL[g]} /></div> : null
+          })}
+        </details>
+      </>}
+      {open === 'type' && <FilterChips groups={TYPE_FILTERS} value={ft} onChange={setFt} label="Type" />}
+      {open === 'level' && <FilterChips groups={LEVEL_FILTERS} value={fl} onChange={setFl} label="Difficulty" />}
+      {open === 'goal' && <FilterChips groups={GOAL_FILTERS} value={fg} onChange={setFg} label="Goal" />}
       {open === 'movement' && <FilterChips groups={MOVEMENT_FILTERS} value={fv} onChange={setFv} label="Movement" />}
       {!all ? <Loading /> : (
         <div className="exlist">
           {!filtering && section('Recent', recent)}
           {!filtering && section('Frequently used', frequent)}
           {!filtering && section('Favourites', favs)}
+          {!filtering && section('Popular', popular)}
           <section className="exsec">
             <h4 className="eyebrow">{filtering ? `${list.length} result${list.length === 1 ? '' : 's'}` : `All exercises (${list.length})`}</h4>
-            {list.map(e => row(e, 'all'))}
+            {list.slice(0, shown).map(e => row(e, 'all'))}
+            {shown < list.length && <div ref={more} className="tiny faint" style={{ padding: 12, textAlign: 'center' }}><button className="btn ghost sm" onClick={() => setShown(n => n + PAGE)}>Show more ({list.length - shown} left)</button></div>}
             {!list.length && <p className="small muted" style={{ padding: '8px 0' }}>No exercises match. You can create your own below.</p>}
           </section>
           <button className="li" onClick={() => onCreate(q.trim())}><Plus size={18} /><span className="main"><span className="title">Create custom exercise{q.trim() ? ` “${q.trim()}”` : ''}</span></span></button>

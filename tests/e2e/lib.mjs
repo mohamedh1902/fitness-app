@@ -35,9 +35,15 @@ export async function onboard(page) {
   await page.getByRole('button', { name: 'Start' }).click()
   await page.getByText(/Good (morning|afternoon|evening)/).waitFor()
 }
-export const expectText = async (loc, re, what) => {
-  await loc.first().waitFor({ timeout: 4000 }).catch(() => {})
-  const t = await loc.first().innerText().catch(() => '')
+export const expectText = async (loc, re, what, timeout = 4000) => {
+  await loc.first().waitFor({ timeout }).catch(() => {})
+  const end = Date.now() + timeout
+  let t = ''
+  for (;;) {
+    t = await loc.first().innerText().catch(() => '')
+    if (re.test(t) || Date.now() > end) break
+    await new Promise(r => setTimeout(r, 100))
+  }
   if (!re.test(t)) throw new Error(`${what}: expected ${re}, got "${t.slice(0, 160)}"`)
 }
 /** Navigate through the side menu (works from any page). */

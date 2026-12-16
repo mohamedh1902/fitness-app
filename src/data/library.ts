@@ -10,11 +10,15 @@ const CARRY = /carry|farmer|suitcase|yoke/i
 // nearest demonstration figure for moves without their own; the rest show a muscle map instead
 const FIGURE_FIX: Record<string, string> = { 'landmine-press': 'ohp', 'db-pullover': 'skull', 'oblique-crunch': 'twist', 'kb-clean-press': 'ohp', 'jump-rope': 'run', 'ski-erg': 'straight-arm' }
 
+/** Built-in ids that duplicated another built-in and are no longer offered. Rows already on a device
+ * stay if any workout or routine uses them, so history still resolves. */
+export const RETIRED_EXERCISES: Record<string, string> = { 'walking-lunge': 'lunge' }
+
 /** Every built-in exercise: the original set plus the Phase 3 additions (ids never collide). */
 export const ALL_EXERCISES: Exercise[] = (() => {
-  const seen = new Set(EXERCISES.map(e => e.id))
+  const seen = new Set([...EXERCISES.map(e => e.id), ...Object.keys(RETIRED_EXERCISES)])
   const more = MORE_EXERCISES.filter(e => !seen.has(e.id)).map(e => (FIGURE_FIX[e.id] ? { ...e, pattern: FIGURE_FIX[e.id] } : e))
-  return [...EXERCISES.map(e => ({ ...e, movement: movementOf(e) })), ...more]
+  return [...EXERCISES.map(e => ({ ...e, movement: movementOf(e), source: 'core' as const })), ...more.map(e => ({ ...e, source: 'core' as const }))]
 })()
 
 /** Movement patterns for an exercise. Uses the stored value when present, otherwise derives it
@@ -24,6 +28,7 @@ export function movementOf(ex: Pick<Exercise, 'name' | 'primary' | 'secondary' |
   const out = new Set<Movement>()
   const n = ex.name
   if (ex.category === 'cardio' || ex.equipment === 'cardio') { out.add('cardio'); return [...out] }
+  if (ex.category === 'mobility') { out.add('mobility'); return [...out] }
   if (CARRY.test(n)) { out.add('carry'); out.add('compound') }
   if (LUNGE.test(n)) out.add('lunge')
   else if (SQUAT.test(n)) out.add('squat')

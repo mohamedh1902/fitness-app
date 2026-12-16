@@ -7,6 +7,7 @@ import { db, uid, type ExerciseMedia } from '../../db/db'
 import { e1rmHistory, exerciseRecords } from '../../core/workout'
 import type { Exercise, WorkoutSession } from '../../core/types'
 import { EQUIPMENT_LABEL, MUSCLE_LABEL } from '../../data/exercises'
+import { EQUIPMENT_BY_ID } from '../../data/equipment'
 import { fmtLoad, loadUnitLabel } from '../../core/units'
 import { Chart } from '../../ui/charts'
 import { Confirm, Field, Seg, Sheet, haptic } from '../../ui/kit'
@@ -58,7 +59,11 @@ export default function ExerciseDetail() {
         {ex.secondary.map(m => <span key={m} className="tag">{MUSCLE_LABEL[m]}</span>)}
         <span className="tag">{EQUIPMENT_LABEL[ex.equipment]}</span>
         <span className="tag">Rest {Math.round(ex.defaultRestSec / 30) / 2} min</span>
+        {ex.level && <span className="tag">{ex.level[0].toUpperCase() + ex.level.slice(1)}</span>}
+        {ex.kind && ex.kind !== 'strength' && <span className="tag">{ex.kind === 'olympic' ? 'Olympic lifting' : ex.kind[0].toUpperCase() + ex.kind.slice(1)}</span>}
       </div>
+      {(ex.equipmentIds ?? []).length > 0 && <p className="small muted">Equipment: {(ex.equipmentIds ?? []).map(i => EQUIPMENT_BY_ID[i]?.name).filter(Boolean).join(', ')}</p>}
+      {(ex.aliases ?? []).length > 0 && <p className="tiny faint">Also called: {[...new Set(ex.aliases)].slice(0, 6).join(', ')}</p>}
       {pat && <p className="tiny faint">Illustration drawn for this app to show the movement path. Use the cues below for technique.</p>}
 
       {media.length > 0 && <div className="stack">{media.map(m => <MediaCard key={m.id} m={m} />)}</div>}
@@ -87,6 +92,7 @@ export default function ExerciseDetail() {
         const sets = s.exercises.filter(e => e.exerciseId === ex.id).flatMap(e => e.sets.filter(x => x.done))
         return <button key={s.id} className="li" onClick={() => nav(`/workout/session/${s.id}`)}><span className="main"><span className="title">{s.date}</span><span className="meta">{sets.map(x => `${fmtLoad(x.kg, wu)}×${x.reps}`).join(', ')}</span></span></button>
       })}</div></>}
+      {ex.source === 'free-exercise-db' && <p className="tiny faint">Description from free-exercise-db, released into the public domain.</p>}
       <p className="tiny faint">Technique notes are general coaching cues, not medical advice. Stop if something hurts.</p>
       {edit && <CustomExerciseSheet existing={ex} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
       {adding && <AddMediaSheet exerciseId={ex.id} onClose={() => setAdding(false)} />}

@@ -227,7 +227,7 @@ export type Muscle =
   | 'chest' | 'front-delts' | 'side-delts' | 'rear-delts' | 'lats' | 'upper-back' | 'traps' | 'lower-back'
   | 'biceps' | 'triceps' | 'forearms' | 'abs' | 'obliques' | 'glutes' | 'quads' | 'hamstrings' | 'adductors' | 'abductors' | 'calves' | 'cardio'
 
-export type Movement = 'push' | 'pull' | 'squat' | 'hinge' | 'lunge' | 'isolation' | 'compound' | 'core' | 'cardio' | 'carry'
+export type Movement = 'push' | 'pull' | 'squat' | 'hinge' | 'lunge' | 'isolation' | 'compound' | 'core' | 'cardio' | 'carry' | 'mobility'
 
 export interface Exercise {
   id: string
@@ -251,7 +251,19 @@ export interface Exercise {
   pattern?: string
   /** one-line summary shown on cards */
   description?: string
+  /** other names people search for (e.g. the name another app uses) */
+  aliases?: string[]
+  level?: ExerciseLevel
+  kind?: ExerciseKind
+  goals?: ExerciseGoal[]
+  /** specific equipment from the equipment catalogue (src/data/equipment.ts); any one of them will do */
+  equipmentIds?: string[]
+  /** where a built-in exercise came from: the app's own library, authored variants, or the public-domain dataset */
+  source?: 'core' | 'authored' | 'free-exercise-db'
 }
+export type ExerciseLevel = 'beginner' | 'intermediate' | 'advanced'
+export type ExerciseKind = 'strength' | 'powerlifting' | 'olympic' | 'plyometric' | 'strongman' | 'conditioning' | 'cardio' | 'mobility' | 'stretching'
+export type ExerciseGoal = 'strength' | 'hypertrophy' | 'power' | 'endurance' | 'conditioning' | 'fat-loss' | 'mobility'
 
 export type SetType = 'warmup' | 'working' | 'drop' | 'failure' | 'myo'
 

@@ -3,12 +3,13 @@ import { defaultMacroSettings } from '../core/energy'
 import { recipeNutrition, roundNutrients, scale, sum } from '../core/nutrition'
 import type { WeekTarget,
   AppSettings, FoodEntry, FoodItem, MealSlot, MealTemplate, MealTemplateItem, Nutrients, Profile, Recipe, Serving,
-  WorkoutSession, WorkoutTemplate, SessionExercise, LoggedSet,
+  WorkoutSession, WorkoutTemplate, SessionExercise, LoggedSet, Exercise,
 } from '../core/types'
 import { DEFAULT_DASHBOARD } from '../core/types'
 import { UK_UNITS } from '../core/units'
-import { db, uid, type UndoRecord } from './db'
-import { ALL_EXERCISES as EXERCISES } from '../data/library'
+import { db, uid, untracked, type UndoRecord } from './db'
+import { ALL_EXERCISES as EXERCISES, RETIRED_EXERCISES } from '../data/library'
+import { CATALOGUE_VERSION, loadCatalogue } from '../data/catalogue'
 import { applyWeekTarget, warmupRamp } from '../core/periodisation'
 
 export function defaultProfile(): Profile {
@@ -54,14 +55,53 @@ export async function saveSettings(patch: Partial<AppSettings>) {
 }
 
 export async function ensureSeeded() {
-  const have = await db.exercises.count()
-  if (have === 0) await db.exercises.bulkPut(EXERCISES)
-  else {
-    // add any new built-in exercises from app updates without touching user edits
+  // add any new built-in exercises from app updates without touching user edits (adds only, never overwrites)
+  await untracked(['exercises'], async () => {
     const ids = new Set(await db.exercises.toCollection().primaryKeys())
     const missing = EXERCISES.filter(e => !ids.has(e.id))
     if (missing.length) await db.exercises.bulkPut(missing)
-  }
+  })
+  // the extended catalogue is large: load it after the app is on screen
+  catalogueReady = ensureCatalogue().catch(e => { console.warn('Exercise catalogue not loaded', e); return false })
+}
+
+const CATALOGUE_KEY = 'exercise-catalogue-version'
+let catalogueReady: Promise<boolean> = Promise.resolve(false)
+/** Resolves once the extended catalogue is in the database (true) or could not be loaded (false). */
+export const whenCatalogueReady = () => catalogueReady
+
+/** Copy the extended catalogue into the database. Safe to run repeatedly and at any time:
+ * - adds catalogue exercises that are missing (never replaces a row that exists),
+ * - adds search names, levels and equipment to built-in rows without touching anything the user set
+ *   (name, notes, favourite, load step, rest and custom exercises are left alone),
+ * - removes retired duplicate built-ins only if no workout or routine uses them. */
+export async function ensureCatalogue(force = false): Promise<boolean> {
+  if (!force && Number(localStorage.getItem(CATALOGUE_KEY)) >= CATALOGUE_VERSION && await db.exercises.count() >= 1000) return true
+  const cat = await loadCatalogue()
+  const used = new Set<string>()
+  for (const t of await db.templates.toArray()) for (const x of t.exercises) used.add(x.exerciseId)
+  await db.sessions.each(s => { for (const x of s.exercises) used.add(x.exerciseId) })
+  await untracked(['exercises'], async () => {
+    const existing = new Map((await db.exercises.toArray()).map(e => [e.id, e]))
+    const add = cat.exercises.filter(e => !existing.has(e.id))
+    if (add.length) await db.exercises.bulkPut(add)
+    const patched: Exercise[] = []
+    for (const [id, p] of Object.entries(cat.corePatches)) {
+      const cur = existing.get(id)
+      if (!cur || cur.custom) continue
+      patched.push({ ...cur, aliases: p.aliases, equipmentIds: p.equipmentIds, kind: p.kind, goals: p.goals, source: 'core' })
+    }
+    for (const e of cat.exercises) {
+      const cur = existing.get(e.id)
+      if (!cur || cur.custom) continue
+      patched.push({ ...e, favourite: cur.favourite, loadIncrementKg: cur.loadIncrementKg })
+    }
+    if (patched.length) await db.exercises.bulkPut(patched)
+    const retire = Object.keys(RETIRED_EXERCISES).filter(id => existing.has(id) && !existing.get(id)!.custom && !used.has(id) && existing.get(id)!.favourite === undefined)
+    if (retire.length) await db.exercises.bulkDelete(retire)
+  })
+  localStorage.setItem(CATALOGUE_KEY, String(cat.version))
+  return true
 }
 
 export const today = (tz?: string) => dateKey(new Date(), tz)
