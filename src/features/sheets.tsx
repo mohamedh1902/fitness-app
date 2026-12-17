@@ -93,7 +93,10 @@ export function CheckinSheet({ onClose, date }: { onClose: () => void; date?: st
   const v = c ?? row ?? {}
   const set = (p: Partial<WellnessCheckin>) => setC({ ...v, ...p })
   const save = async () => {
-    await db.wellness.put({ ...v, date: d, updatedAt: Date.now() } as WellnessCheckin)
+    // a value you change here is yours from now on: automatic Health sync won't overwrite it
+    const was = row?.healthFields ?? (row?.importId === 'apple-health-sync' ? (['sleepHours', 'restingHr', 'hrvMs'] as const) : [])
+    const healthFields = row ? was.filter(k => v[k] === row[k]) : undefined
+    await db.wellness.put({ ...v, date: d, healthFields, updatedAt: Date.now() } as WellnessCheckin)
     haptic('success'); toast('Check-in saved'); onClose()
   }
   return (

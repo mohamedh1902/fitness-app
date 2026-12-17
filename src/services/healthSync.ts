@@ -6,7 +6,7 @@
 import { Capacitor } from '@capacitor/core'
 import { db, uid } from '../db/db'
 import { dateKey, addDays } from '../core/dates'
-import type { CardioSession, WellnessCheckin } from '../core/types'
+import type { CardioSession, HealthWellnessField, WellnessCheckin } from '../core/types'
 import { cardioTypeFromHK, minuteKey } from './healthShared'
 
 export const SYNC_ID = 'apple-health-sync' // importId on rows written by live sync
@@ -106,6 +106,8 @@ export async function writeActivity(act: Map<string, { steps?: number; distanceK
     const cur = await db.activity.get(date)
     if (cur && cur.source !== 'apple-health') continue // something you entered yourself wins
     if (cur && cur.updatedAt > at) continue // a newer reading is already here
+    // each run sends whole-day totals, so a repeat run replaces the day rather than adding to it; unchanged days aren't rewritten
+    if (cur && (Object.keys(v) as (keyof typeof v)[]).every(k => cur[k] === v[k])) continue
     await db.activity.put({ ...(cur ?? {}), date, ...v, source: 'apple-health', updatedAt: at, importId: cur?.importId ?? SYNC_ID }); n++
   }
   return n
@@ -113,16 +115,23 @@ export async function writeActivity(act: Map<string, { steps?: number; distanceK
 
 export async function writeWellness(well: Map<string, Partial<WellnessCheckin>>) {
   let n = 0; const now = Date.now()
+  const FIELDS: HealthWellnessField[] = ['sleepHours', 'restingHr', 'hrvMs']
   for (const [date, v] of well) {
+    const got = FIELDS.filter(k => v[k] != null)
+    if (!got.length) continue
     const cur = await db.wellness.get(date)
-    if (!cur) { await db.wellness.put({ date, ...v, updatedAt: now, importId: SYNC_ID }); n++; continue }
-    // fill gaps only; values you typed yourself are kept
+    if (!cur) { await db.wellness.put({ date, ...pick(v, got), healthFields: got, updatedAt: now, importId: SYNC_ID }); n++; continue }
+    // a value from an earlier run is replaced by the latest one (each run sends whole-night / whole-day figures,
+    // so repeat runs never add up); a value you typed yourself is kept
+    const fromHealth = new Set(cur.healthFields ?? (cur.importId === SYNC_ID ? FIELDS : []))
     const patch: Partial<WellnessCheckin> = {}
-    for (const k of ['sleepHours', 'restingHr', 'hrvMs'] as const) if (v[k] != null && (cur[k] == null || cur.importId === SYNC_ID)) patch[k] = v[k]
-    if (Object.keys(patch).length) { await db.wellness.update(date, { ...patch, updatedAt: now }); n++ }
+    for (const k of got) if ((cur[k] == null || fromHealth.has(k)) && cur[k] !== v[k]) { patch[k] = v[k]; fromHealth.add(k) }
+    if (Object.keys(patch).length) { await db.wellness.update(date, { ...patch, healthFields: FIELDS.filter(k => fromHealth.has(k)), updatedAt: now }); n++ }
   }
   return n
 }
+
+const pick = <T extends object, K extends keyof T>(o: T, ks: K[]) => Object.fromEntries(ks.map(k => [k, o[k]])) as Pick<T, K>
 
 export async function writeWeights(firstW: Map<string, { kg: number; at: number }>) {
   let n = 0

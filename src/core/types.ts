@@ -234,7 +234,10 @@ export interface WellnessCheckin {
   notes?: string
   updatedAt: number
   importId?: string
+  /** Values that came from automatic Apple Health sync, so a later run may refresh them (a value you type is never touched). */
+  healthFields?: HealthWellnessField[]
 }
+export type HealthWellnessField = 'sleepHours' | 'restingHr' | 'hrvMs'
 
 export type Equipment = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'band' | 'kettlebell' | 'smith' | 'ez-bar' | 'cardio' | 'other'
 export type Muscle =

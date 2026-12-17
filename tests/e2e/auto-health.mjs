@@ -74,6 +74,7 @@ await step('an older reading never replaces a newer one; a newer one does', asyn
 await step('your own entry wins over automatic sync', async () => {
   await page.goto(URL + '#/'); await page.waitForTimeout(400)
   await page.getByRole('button', { name: "Edit today's activity" }).click()
+  await page.getByTestId('steps-source').waitFor(); await page.waitForTimeout(300) // let the sheet load today's row before typing
   await page.getByLabel('Steps', { exact: true }).fill('9999'); await page.getByRole('button', { name: 'Save', exact: true }).click()
   await shortcutPost(key, `steps|${d}T08:00:00Z|8000`, Date.now() + 1000)
   await page.goto(URL + '#/profile/data/import/shortcut'); await checkNow()
